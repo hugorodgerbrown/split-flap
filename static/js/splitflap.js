@@ -133,6 +133,7 @@
   const leds = document.getElementById('leds');
   const nameEl = document.getElementById('boardName');
   let active = 0, auto = true, lastSwitch = Date.now();
+  let shownPost = null;  // the posted_at of the board on screen when it was turned to
 
   // Rebuild the tabs and lights when the boards (or their names or order) change.
   function setBoards(boards) {
@@ -158,6 +159,7 @@
     if (!BOARDS.length) return;
     active = (i + BOARDS.length) % BOARDS.length;
     lastSwitch = Date.now();
+    shownPost = BOARDS[active].posted_at;
     [...tabs.children].forEach((t, j) => t.setAttribute('aria-selected', j === active));
     [...leds.children].forEach((l, j) => l.classList.toggle('on', j === active));
     nameEl.textContent = BOARDS[active].name;
@@ -320,7 +322,8 @@
   // Follow a change made elsewhere: the Remote, Claude, another screen, or a new post.
   function follow(view) {
     const i = BOARDS.findIndex(b => b.uuid === view.board);
-    if (i >= 0 && i !== active) select(i);
+    // Turn to it, or, for a new post on the board already showing, give it a full turn.
+    if (i >= 0 && (i !== active || BOARDS[i].posted_at !== shownPost)) select(i);
     if (Boolean(view.auto_cycle) !== auto) setAuto(Boolean(view.auto_cycle));
     if (SPEEDS[view.speed] && view.speed !== speed) setSpeed(view.speed);
     viewVersion = view.version;
@@ -355,8 +358,10 @@
           location.reload();
           return;
         }
-        // Changed elsewhere, and not by a report of ours still on its way.
-        if (state.view && !pending && !sending && state.view.version > viewVersion) follow(state.view);
+        // Changed elsewhere, and not by a report of ours still on its way. While one is,
+        // forget the ETag, so this answer comes again once the report lands.
+        if (pending || sending) etag = null;
+        else if (state.view && state.view.version > viewVersion) follow(state.view);
         // Replay pressed on the display page since the page was drawn.
         const replayed = replays !== null && String(state.replays) !== replays;
         replays = String(state.replays);

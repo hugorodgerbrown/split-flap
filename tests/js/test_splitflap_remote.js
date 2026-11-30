@@ -108,6 +108,38 @@ describe('a change made elsewhere', () => {
     expect(showing()).toBe('GitHub');
   });
 
+  it('follows a change that landed while its own report was on its way', async () => {
+    await load();
+    let land;
+    fetch.mockImplementationOnce(async (url, options) => {
+      reports.push(JSON.parse(options.body));
+      await new Promise((resolve) => { land = resolve; });
+      return { ok: true, json: async () => ({ version: 4 }) };
+    });
+    press('+');
+    await vi.advanceTimersByTimeAsync(300);  // the report is sent, and waits
+    // Meanwhile the Remote turns the TV to GitHub, after the report.
+    state = { ...state, view: { board: 'b', auto_cycle: true, speed: 2, version: 5 } };
+    await poll();
+    expect(showing()).toBe('Weather');  // held back while the report is out
+    land();
+    await poll();
+    expect(showing()).toBe('GitHub');
+    expect(fetch.mock.calls.at(-1)[1].headers).toEqual({});  // asked afresh, not with the old ETag
+  });
+
+  it('gives a new post on the board already showing a full turn', async () => {
+    await load();
+    await vi.advanceTimersByTimeAsync(25000);
+    const boards = BOARDS.map((b) => (b.uuid === 'a' ? { ...b, message: 'NEW', posted_at: '2026-11-30T14:00:00Z' } : b));
+    state = { ...state, boards, view: { ...state.view, version: 4 } };
+    await poll();
+    await vi.advanceTimersByTimeAsync(20000);  // past where the old turn would have ended
+    expect(showing()).toBe('Weather');
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(showing()).toBe('GitHub');
+  });
+
   it('starts at the display\'s speed, as the page was drawn', async () => {
     await load('data-view-url="/d/x/view.json" data-speed="0"', { polled: false });
     expect(speeds()).toEqual(['true', 'false', 'false']);
