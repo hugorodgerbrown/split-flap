@@ -31,7 +31,7 @@ def test_add_post_and_delete_a_board(signed_in_page: Page, live_server: Any) -> 
     # The preview's tag, and the mark beside the board in the list.
     expect(page.locator("#display-preview [data-flapboard-tag]")).to_have_text("On the display")
     expect(page.locator(".status[data-on-display]:visible")).to_have_text("On the display")
-    expect(page.get_by_text("Posted")).to_be_visible()
+    expect(page.locator("[data-posted]")).to_contain_text("Posted")
     page.get_by_role("link", name="Delete News…").click()
     page.get_by_role("button", name="Delete board").click()
     expect(page.get_by_role("link", name="News", exact=True)).to_have_count(0)
