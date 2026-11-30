@@ -175,6 +175,8 @@ class GitHubFeed(BaseModel):
     # When the snapshot was taken, by the Action's clock, so an older one
     # arriving late is ignored.
     taken_at = models.DateTimeField(null=True, blank=True)
+    # When the snapshot carrying the event was taken, kept apart from the list's.
+    event_taken_at = models.DateTimeField(null=True, blank=True)
     received_at = models.DateTimeField(null=True, blank=True)
 
     objects = GitHubFeedQuerySet.as_manager()

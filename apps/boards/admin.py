@@ -30,5 +30,14 @@ class GitHubFeedAdmin(admin.ModelAdmin):
 
     list_display = ("to_string", "repo", "received_at", "event_at")
     list_select_related = ("board",)
-    fields = ("board", "repo", "prs", "event", "event_at", "taken_at", "received_at")
+    fields = (
+        "board",
+        "repo",
+        "prs",
+        "event",
+        "event_at",
+        "event_taken_at",
+        "taken_at",
+        "received_at",
+    )
     readonly_fields = fields

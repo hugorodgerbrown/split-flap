@@ -177,27 +177,38 @@ def clean_snapshot(data: object) -> dict[str, Any]:
 
 
 def receive(feed: GitHubFeed, snapshot: dict[str, Any], now: datetime | None = None) -> bool:
-    """Put a cleaned ``snapshot`` on ``feed``'s board; return False if a newer one is there.
+    """Put a cleaned ``snapshot`` on ``feed``'s board; return False if it held nothing newer.
 
-    An event turns the TV to the board, as any new post does, by moving the
+    Runs can finish out of order, so the list and the event are each kept
+    only if the snapshot was taken after the ones already held: a CI run's
+    newer list arriving first doesn't lose an older run's PR event. An
+    event turns the TV to the board, as any new post does, by moving the
     board's ``posted_at``.
     """
     from apps.boards.models import Board, GitHubFeed
 
     now = now or timezone.now()
+    taken_at = snapshot["taken_at"]
+
+    def newer(than: datetime | None) -> bool:
+        return not (taken_at and than and taken_at < than)
+
     with transaction.atomic():
         feed = GitHubFeed.objects.select_for_update().get(pk=feed.pk)
-        taken_at = snapshot["taken_at"]
-        if taken_at and feed.taken_at and taken_at < feed.taken_at:
+        fresh_list = newer(feed.taken_at)
+        fresh_event = bool(snapshot["event"]) and newer(feed.event_taken_at)
+        if not (fresh_list or fresh_event):
             return False
-        feed.repo = snapshot["repo"] or feed.repo
-        feed.prs = snapshot["prs"]
-        feed.taken_at = taken_at
         feed.received_at = now
-        fields = ["repo", "prs", "taken_at", "received_at", "updated_at"]
-        if snapshot["event"]:
-            feed.event, feed.event_at = snapshot["event"], now
-            fields += ["event", "event_at"]
+        fields = ["received_at", "updated_at"]
+        if fresh_list:
+            feed.repo = snapshot["repo"] or feed.repo
+            feed.prs = snapshot["prs"]
+            feed.taken_at = taken_at
+            fields += ["repo", "prs", "taken_at"]
+        if fresh_event:
+            feed.event, feed.event_at, feed.event_taken_at = snapshot["event"], now, taken_at
+            fields += ["event", "event_at", "event_taken_at"]
             Board.objects.filter(pk=feed.board_id).update(posted_at=now, updated_at=now)
         feed.save(update_fields=fields)
     return True

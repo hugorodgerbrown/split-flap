@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from django.contrib import admin
+from django.core.cache import cache
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -28,6 +29,13 @@ from apps.mcp.tools import ToolError, get_board, post_board_message
 from tests.factories import BoardFactory, GitHubFeedFactory
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits() -> None:
+    """Each test starts with no requests counted against the endpoint."""
+    cache.clear()
+
 
 NOW = datetime(2026, 11, 30, 13, 0, tzinfo=UTC)
 
@@ -107,6 +115,22 @@ def test_an_older_snapshot_arriving_late_is_ignored() -> None:
     assert not receive(feed, snapshot(taken_at="2026-11-30T13:00:00Z", prs=[pr("Old")]), NOW)
     feed.refresh_from_db()
     assert [p["title"] for p in feed.prs] == ["New"]
+
+
+def test_an_older_runs_event_survives_a_newer_list() -> None:
+    """A CI run's newer list landing first doesn't lose the PR run's event; its list loses."""
+    feed = GitHubFeedFactory.create()
+    receive(feed, snapshot(taken_at="2026-11-30T13:00:05Z", prs=[pr("New")]), NOW)
+    event = {"kind": "opened", "title": "Add a thing", "author": "hugo"}
+    late = snapshot(taken_at="2026-11-30T13:00:00Z", event=event, prs=[pr("Old")])
+    assert receive(feed, late, NOW)
+    feed.refresh_from_db()
+    assert feed.event == event
+    assert [p["title"] for p in feed.prs] == ["New"]
+    older = {"kind": "merged", "title": "Older", "author": "hugo"}
+    assert not receive(feed, snapshot(taken_at="2026-11-30T12:59:00Z", event=older), NOW)
+    feed.refresh_from_db()
+    assert feed.event == event
 
 
 def test_an_event_turns_the_tv_to_the_board() -> None:
@@ -394,6 +418,27 @@ def test_snapshots_are_rate_limited(client: Client, user: Any, settings: Any) ->
     board, token = connected(user)
     codes = {post(client, board, {"prs": []}, token).status_code for _ in range(31)}
     assert codes == {200, 429}
+
+
+def test_posts_without_the_token_dont_use_the_boards_quota(
+    client: Client, user: Any, settings: Any
+) -> None:
+    """Someone who knows a public repo's board address can't keep its Action out."""
+    settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+    board, token = connected(user)
+    for _ in range(40):
+        post(client, board, {"prs": []}, "wrong")
+    assert post(client, board, {"prs": []}, token).status_code == 200
+
+
+def test_one_address_is_limited_with_or_without_a_token(
+    client: Client, user: Any, settings: Any
+) -> None:
+    """Guessing tokens from one address stops at 120 a minute."""
+    settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+    board, _ = connected(user)
+    codes = {post(client, board, {"prs": []}, "wrong").status_code for _ in range(121)}
+    assert codes == {401, 429}
 
 
 def test_the_endpoint_takes_only_posts(client: Client, user: Any) -> None:
