@@ -32,8 +32,9 @@
   const root = document.getElementById('board');
   let BOARDS = [];
 
-  // A posted message, or the board's name while it has none.
-  const renderBoard = b => message(b ? (b.message || b.name) : '');
+  // A posted message, or the board's name while it has none, laid out as the
+  // board says (a GitHub board's list starts top-left).
+  const renderBoard = b => message(b ? (b.message || b.name) : '', b?.align);
 
   // ---- Flap cells (static/js/flapmotion.js) ----
   const board = new Board(document.getElementById('grid'), {
@@ -42,10 +43,16 @@
     speed: () => SPEEDS[speed].k,
   });
   const show = lines => board.show(lines);
+  // Draw the active board, and the page of its list (a GitHub board's "1 / 3") on the bezel.
+  const pageEl = document.getElementById('boardPage');
+  function draw() {
+    pageEl.textContent = BOARDS[active]?.page || '';
+    show(renderBoard(BOARDS[active]));
+  }
   // Flip every tile again from blank, as if the message had just arrived.
   function replay() {
     board.snap([]);
-    show(renderBoard(BOARDS[active]));
+    draw();
   }
 
   // ---- Sound: a short synthesised clack per flap, throttled into a rattle ----
@@ -156,12 +163,12 @@
     [...tabs.children].forEach((t, j) => t.setAttribute('aria-selected', j === active));
     [...leds.children].forEach((l, j) => l.classList.toggle('on', j === active));
     nameEl.textContent = BOARDS[active].name;
-    show(renderBoard(BOARDS[active]));
+    draw();
   }
 
   setInterval(() => {
     if (auto && Date.now() - lastSwitch > CYCLE_MS) select(active + 1);
-    else show(renderBoard(BOARDS[active]));
+    else draw();
   }, 1000);
 
   // ---- Controls ----
@@ -304,7 +311,7 @@
         const replayed = replays !== null && String(state.replays) !== replays;
         replays = String(state.replays);
         if (replayed) replay();
-        else show(renderBoard(BOARDS[active]));
+        else draw();
       }
     } catch (e) {
       // Offline, or the server is restarting: keep showing what we have.

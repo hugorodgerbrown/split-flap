@@ -50,9 +50,9 @@
     const { COLS, parse, message } = self.FlapText;
     board.dataset.text = text;
     board.setAttribute('aria-label', name + ': ' + text);
-    if (board.motion) return board.motion.snap(message(text));
+    if (board.motion) return board.motion.snap(message(text, board.dataset.align));
     const tiles = [];
-    message(text).forEach(function (line) {
+    message(text, board.dataset.align).forEach(function (line) {
       const symbols = parse(line).slice(0, COLS);
       while (symbols.length < COLS) symbols.push(' ');
       symbols.forEach(function (symbol) {
@@ -154,7 +154,10 @@
           etag = response.headers.get('ETag');
           const state = await response.json();
           const found = state.boards.find(function (b) { return b.name === name; });
-          if (found && found.posted_at !== shown) {
+          // A GitHub board changes without a post.
+          const moved = !form && found && 'text' in board.dataset && (found.message || name) !== board.dataset.text;
+          if (found && (found.posted_at !== shown || moved)) {
+            board.dataset.align = found.align || '';
             posted(status.querySelector('[data-posted]'), found.posted_at);
             shown = found.posted_at;
             follow(found.message);

@@ -9,8 +9,8 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const { cases } = JSON.parse(read('../boards/layout_cases.json'));
 
 // Every tile of the board showing ``text``, row by row, as the TV draws it.
-function draw(text) {
-  return message(text).map((line) => {
+function draw(text, align) {
+  return message(text, align).map((line) => {
     const symbols = parse(line).slice(0, COLS);
     while (symbols.length < COLS) symbols.push(' ');
     return symbols.join('|');
@@ -18,8 +18,8 @@ function draw(text) {
 }
 
 describe('message', () => {
-  it.each(cases)('draws $text as the server does', ({ text, rows }) => {
-    expect(draw(text)).toEqual(rows);
+  it.each(cases)('draws $text as the server does', ({ text, rows, align }) => {
+    expect(draw(text, align)).toEqual(rows);
   });
 
   it('always fills the whole board', () => {

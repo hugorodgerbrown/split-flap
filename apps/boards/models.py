@@ -4,7 +4,8 @@ A Display is what one TV shows. Its uuid is the secret in the TV's address
 (``/d/<uuid>/``), so the TV needs no sign-in. Each display holds named
 Boards, and each board shows only the message it was last given: there are
 no feeds here. Anything live (news, weather) is pushed to a board from
-outside, by a person or a Claude Routine.
+outside, by a person or a Claude Routine; a GitHubFeed board is pushed
+snapshots of a repo's pull requests by the repo's own Action.
 """
 
 from __future__ import annotations
@@ -128,9 +129,61 @@ class Board(BaseModel):
         return f"{self.name} on {self.display}"
 
     def as_json(self) -> dict[str, object]:
-        """Return the board as the TV and the MCP tools see it."""
+        """Return the board as the TV and the MCP tools see it.
+
+        A board fed by GitHub works out what it shows now (apps/boards/github.py),
+        so the TV turns its list's pages, and drops an event after its minute,
+        at the poll that falls due.
+        """
+        from apps.boards.github import view
+
+        shown = view(self)
         return {
             "name": self.name,
-            "message": self.message,
+            "message": shown.message,
+            "align": shown.align,
+            "page": shown.page,
             "posted_at": self.posted_at.isoformat() if self.posted_at else None,
         }
+
+
+class GitHubFeedQuerySet(models.QuerySet["GitHubFeed"]):
+    """Queries over GitHub feeds."""
+
+    def for_user(self, user: AbstractBaseUser) -> GitHubFeedQuerySet:
+        """Return the feeds on boards ``user`` owns."""
+        return self.filter(board__display__owner=user)
+
+
+class GitHubFeed(BaseModel):
+    """A board fed by one GitHub repo's pull requests.
+
+    A GitHub Action in the repo posts a snapshot of its open pull requests
+    (docs/github-board.md); each one replaces the last, so nothing here is
+    history. The Action's token is kept only as a hash.
+    """
+
+    board = models.OneToOneField(Board, on_delete=models.CASCADE, related_name="github")
+    token_hash = models.CharField(max_length=64, unique=True)
+    # "owner/name", as the last snapshot gave it.
+    repo = models.CharField(max_length=140, blank=True)
+    # The open pull requests, newest first: {"title", "draft", "checks"} each.
+    prs = models.JSONField(default=list, blank=True)
+    # The last PR opened or merged, {"kind", "title", "author"}, and when it came.
+    event = models.JSONField(null=True, blank=True)
+    event_at = models.DateTimeField(null=True, blank=True)
+    # When the snapshot was taken, by the Action's clock, so an older one
+    # arriving late is ignored.
+    taken_at = models.DateTimeField(null=True, blank=True)
+    received_at = models.DateTimeField(null=True, blank=True)
+
+    objects = GitHubFeedQuerySet.as_manager()
+
+    class Meta(BaseModel.Meta):
+        """Model metadata."""
+
+        ordering = ["created_at", "id"]
+
+    def to_string(self) -> str:
+        """Return the repo and the board it feeds."""
+        return f"{self.repo or 'GitHub'} on {self.board.name}"

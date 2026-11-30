@@ -175,9 +175,15 @@ def test_state_version_changes_with_content(user: Any) -> None:
 
 
 def test_state_has_names_and_messages_only(user: Any) -> None:
-    """The TV is told each board's name and message, and nothing about feeds."""
+    """The TV is told each board's name and message, centred, with no page."""
     board = display_for(user).boards.get()
-    assert board.as_json() == {"name": FIRST_BOARD_NAME, "message": "", "posted_at": None}
+    assert board.as_json() == {
+        "name": FIRST_BOARD_NAME,
+        "message": "",
+        "align": "centre",
+        "page": "",
+        "posted_at": None,
+    }
 
 
 def test_to_string() -> None:

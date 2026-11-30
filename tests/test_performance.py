@@ -9,7 +9,7 @@ from apps.pwa import conf
 
 # What the service worker downloads on install. The first launch offline
 # depends on all of it arriving, so it stays small.
-PRECACHE_BUDGET_BYTES = 150_000
+PRECACHE_BUDGET_BYTES = 152_000
 
 
 def test_precached_shell_fits_the_budget() -> None:

@@ -159,6 +159,25 @@ describe('live', () => {
     expect(tiles()).toHaveLength(0);
   });
 
+  it('follows a GitHub board\'s list as it changes, laid out from the top-left', async () => {
+    vi.useFakeTimers();
+    const board = document.getElementById('preview');
+    board.dataset.text = '{g} ONE';
+    board.dataset.align = 'left';
+    const posted = '2026-10-17T07:00:00+00:00';
+    document.querySelector('[data-live-board]').dataset.postedAt = posted;
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      status: 200,
+      headers: { get: () => '"v2"' },
+      json: async () => ({ boards: [{ name: 'News', message: '{r} ONE', align: 'left', posted_at: posted }] }),
+    }));
+    BoardPreview.live(document.querySelector('[data-live-board]'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(board.dataset.text).toBe('{r} ONE');
+    // The colour tile sits in the top-left corner, not centred.
+    expect(tiles()[0].querySelector('.face').className).toBe('face colour t-r');
+  });
+
   describe('beside the board editor', () => {
     let form, textarea;
 

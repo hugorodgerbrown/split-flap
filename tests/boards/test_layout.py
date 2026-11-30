@@ -52,7 +52,8 @@ def test_the_tables_match_the_board() -> None:
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["text"][:24] or "empty")
 def test_board_rows_draw_as_the_board_does(case: dict[str, object]) -> None:
     """The server draws each sample message tile for tile as flaptext.js does."""
-    assert ["|".join(row) for row in board_rows(str(case["text"]))] == case["rows"]
+    rows = board_rows(str(case["text"]), str(case.get("align", "centre")))
+    assert ["|".join(row) for row in rows] == case["rows"]
 
 
 def test_board_tiles_say_what_each_tile_shows() -> None:
