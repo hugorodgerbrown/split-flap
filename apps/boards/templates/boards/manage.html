@@ -18,7 +18,7 @@
   {# The selected board, its controls and editor, then the links; the board list beside them on a wide screen. Without JavaScript every form posts and the page reloads on the same board; with it, htmx swaps the part that changed so the page stays put. #}
   <div class="split">
     <section class="stack" id="board-view" aria-label="What the display shows">
-      {% if board == shown %}{% include "boards/_flapboard.html" with id="display-preview" name=board.name text=shows tag="On the display" %}{% else %}{% include "boards/_flapboard.html" with id="display-preview" name=board.name text=shows tag="Not on the display" not_shown=True %}{% endif %}
+      {% if board == shown %}{% include "boards/_flapboard.html" with id="display-preview" name=board.name text=shows align=align tag="On the display" %}{% else %}{% include "boards/_flapboard.html" with id="display-preview" name=board.name text=shows align=align tag="Not on the display" not_shown=True %}{% endif %}
       <p class="meta" data-live-board="{{ board.name }}" data-posted-at="{{ board.posted_at.isoformat|default:'' }}" data-state-url="{{ state_url }}" data-poll-seconds="{{ poll_seconds }}" data-preview="display-preview"><span data-posted>{% include "boards/_posted.html" %}</span></p>
       {% include "boards/_remote.html" %}
     </section>
@@ -26,7 +26,7 @@
     <section class="card stack split__side" id="boards" aria-labelledby="boards-h">
       <h2 id="boards-h">Boards</h2>
       {# With htmx, picking a board swaps in its view, editor and this list without moving the page. #}
-      <ol class="item-list" hx-target="#board-view" hx-select="#board-view" hx-select-oob="#editor,#boards" hx-swap="outerHTML show:none" hx-push-url="true" hx-sync="this:replace">
+      <ol class="item-list" hx-target="#board-view" hx-select="#board-view" hx-select-oob="#editor,#github,#boards" hx-swap="outerHTML show:none" hx-push-url="true" hx-sync="this:replace">
         {% for each in boards %}
           <li class="item">
             <a class="item__main item__title" href="?board={{ each.uuid }}" hx-get="?board={{ each.uuid }}"{% if each == board %} aria-current="page"{% endif %}>{{ each.name }}</a>
@@ -51,28 +51,41 @@
     </section>
 
     <div class="stack">
-      <form class="card" id="editor" method="post" action="{% url 'boards:message' board.uuid %}" hx-post="{% url 'boards:message' board.uuid %}" hx-target="#board-view" hx-select="#board-view" hx-select-oob="#editor,#boards" hx-swap="outerHTML show:none" data-board-editor data-preview="display-preview" data-name="{{ board.name }}" data-saved="{{ board.message }}" data-max-length="{{ max_message_length }}">
-        {% csrf_token %}
-        <div class="editor__body">
-          <div class="editor__text">
-            <label class="field"><span class="field__label">{{ message_form.text.label }}</span>{{ message_form.text }}</label>
-            <p class="editor__counts" id="message-counts" aria-live="polite"><span data-row-count></span><span data-char-count></span></p>
-            {{ message_form.text.errors }}
-          </div>
-          <div class="palette" data-palette hidden>
-            <span class="field__label" id="palette-h">Colours and pictograms</span>
-            <div class="palette__keys" role="group" aria-labelledby="palette-h">
-              {% for key in palette %}
-                <button class="palette__key" type="button" data-insert="{{ key.code }}" aria-label="{{ key.label }}" title="{{ key.code }}">{% include "boards/_flap.html" with tile=key.tile %}</button>
-              {% endfor %}
+      {% if feed %}
+        {% include "boards/_github.html" %}
+      {% else %}
+        <form class="card" id="editor" method="post" action="{% url 'boards:message' board.uuid %}" hx-post="{% url 'boards:message' board.uuid %}" hx-target="#board-view" hx-select="#board-view" hx-select-oob="#editor,#github,#boards" hx-swap="outerHTML show:none" data-board-editor data-preview="display-preview" data-name="{{ board.name }}" data-saved="{{ board.message }}" data-max-length="{{ max_message_length }}">
+          {% csrf_token %}
+          <div class="editor__body">
+            <div class="editor__text">
+              <label class="field"><span class="field__label">{{ message_form.text.label }}</span>{{ message_form.text }}</label>
+              <p class="editor__counts" id="message-counts" aria-live="polite"><span data-row-count></span><span data-char-count></span></p>
+              {{ message_form.text.errors }}
+            </div>
+            <div class="palette" data-palette hidden>
+              <span class="field__label" id="palette-h">Colours and pictograms</span>
+              <div class="palette__keys" role="group" aria-labelledby="palette-h">
+                {% for key in palette %}
+                  <button class="palette__key" type="button" data-insert="{{ key.code }}" aria-label="{{ key.label }}" title="{{ key.code }}">{% include "boards/_flap.html" with tile=key.tile %}</button>
+                {% endfor %}
+              </div>
             </div>
           </div>
-        </div>
-        <div class="editor__actions">
-          <button class="button button--secondary" type="submit" name="clear" value="1">Clear the board</button>
-          <button class="button" type="submit" data-save>Save</button>
-        </div>
-      </form>
+          <div class="editor__actions">
+            <button class="button button--secondary" type="submit" name="clear" value="1">Clear the board</button>
+            <button class="button" type="submit" data-save>Save</button>
+          </div>
+        </form>
+      {% endif %}
+      {% if feed %}<div id="github" hidden></div>{% else %}
+        <section class="card stack" id="github" aria-labelledby="github-h">
+          <h2 id="github-h">Show GitHub pull requests</h2>
+          <p class="meta">Have this board follow one repo: a GitHub Action there posts its open pull requests, each with a colour for its checks, and the board shows each one opened or merged.</p>
+          <form method="post" action="{% url 'boards:github' board.uuid %}">
+            {% csrf_token %}<button class="button button--secondary" type="submit">Connect {{ board.name }} to GitHub</button>
+          </form>
+        </section>
+      {% endif %}
 
       <section class="card stack" aria-labelledby="link-h">
         <h2 id="link-h">Your display link</h2>

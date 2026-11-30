@@ -10,7 +10,7 @@ const page = (attrs = '') => `
   <div class="stage">
     <div class="board" id="board" data-state-url="/d/x/state.json" data-poll-seconds="1" data-sound="off" data-replays="0" data-reloads="0" ${attrs}>
       <div class="grid" id="grid"></div>
-      <div class="engrave"><span id="boardName"></span><span id="leds"></span></div>
+      <div class="engrave"><span id="boardName"></span><span id="boardPage"></span><span id="leds"></span></div>
     </div>
   </div>
   <p id="soundHint" hidden>Tap for sound</p>

@@ -20,4 +20,10 @@ urlpatterns = [
     path("display/boards/<uuid:board_uuid>/", views.board_detail, name="board"),
     path("display/boards/<uuid:board_uuid>/message/", views.board_message, name="message"),
     path("display/boards/<uuid:board_uuid>/delete/", views.board_delete, name="delete"),
+    path("display/boards/<uuid:board_uuid>/github/", views.board_github, name="github"),
+    path(
+        "display/boards/<uuid:board_uuid>/github/disconnect/",
+        views.board_github_disconnect,
+        name="github_disconnect",
+    ),
 ]

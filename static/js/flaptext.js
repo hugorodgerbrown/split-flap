@@ -91,10 +91,11 @@
     }
     return lines;
   }
-  function message(text) {
-    const lines = wrap(text).slice(0, ROWS);
-    const top = Math.floor((ROWS - lines.length) / 2);
-    return Array.from({ length: ROWS }, (_, r) => center(lines[r - top] ?? ''));
+  // Centred, or from the top-left for align 'left'.
+  function message(text, align) {
+    const lines = wrap(text).slice(0, ROWS), left = align === 'left';
+    const top = left ? 0 : Math.floor((ROWS - lines.length) / 2);
+    return Array.from({ length: ROWS }, (_, r) => (left ? s => s : center)(lines[r - top] ?? ''));
   }
 
   self.FlapText = { COLS, ROWS, ICONS, ICON_MASKS, EMOJI, ALIASES, DRUM, DRUM_POS, parse, len, wrap, message };

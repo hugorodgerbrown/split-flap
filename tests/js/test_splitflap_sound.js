@@ -11,7 +11,7 @@ const page = (sound, attrs = '') => `
   <div class="stage">
     <div class="board" id="board" data-state-url="/d/x/state/" data-poll-seconds="5" data-sound="${sound ? 'on' : 'off'}" ${attrs}>
       <div class="grid" id="grid"></div>
-      <div class="engrave"><span id="boardName"></span><span id="leds"></span></div>
+      <div class="engrave"><span id="boardName"></span><span id="boardPage"></span><span id="leds"></span></div>
     </div>
   </div>
   <p id="soundHint" hidden>Tap for sound</p>
@@ -239,6 +239,15 @@ describe('the flaps and their clacks', () => {
     await post('A');
     expect(drawn.length).toBeGreaterThan(0);
     expect(FakeAudioContext.clacks).toHaveLength(0);
+  });
+
+  it('shows a GitHub board\'s page on the bezel, and clears it for a board without', async () => {
+    await load(false);
+    state = { ...state, boards: [{ name: 'Home', message: '{g} ONE', align: 'left', page: '1 / 2', posted_at: null }] };
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(document.getElementById('boardPage').textContent).toBe('1 / 2');
+    await post('Hi');
+    expect(document.getElementById('boardPage').textContent).toBe('');
   });
 
   it('holds the flaps back by the delay the browser reports, plus the Sound timing', async () => {

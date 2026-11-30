@@ -28,6 +28,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from apps.boards import github
 from apps.boards.forms import (
     AutoCycleForm,
     BoardNameForm,
@@ -114,7 +115,9 @@ def _seen_recently(display: Display) -> bool:
 
 def _display(display_uuid: UUID) -> Display:
     """Return the display with this uuid and its boards, or 404."""
-    return get_object_or_404(Display.objects.prefetch_related("boards"), uuid=display_uuid)
+    return get_object_or_404(
+        Display.objects.prefetch_related("boards", "boards__github"), uuid=display_uuid
+    )
 
 
 @require_GET
@@ -213,8 +216,14 @@ def _board(request: HttpRequest, board_uuid: UUID) -> Board:
 
 def _drawing(board: Board) -> dict[str, object]:
     """Return what a page needs to draw ``board`` as the TV shows it."""
-    shows = board.message or board.name
-    return {"shows": shows, "tiles": board_tiles(shows), "pictograms": static(PICTOGRAMS_SVG)}
+    shown = github.view(board)
+    shows = shown.message or board.name
+    return {
+        "shows": shows,
+        "align": shown.align,
+        "tiles": board_tiles(shows, shown.align),
+        "pictograms": static(PICTOGRAMS_SVG),
+    }
 
 
 def _manage_url(board: object = None, anchor: str = "") -> str:
@@ -230,12 +239,15 @@ def _manage(
     selected: object = None,
     add_form: BoardNameForm | None = None,
     message_form: MessageForm | None = None,
+    github_token: str = "",
     status: int = 200,
 ) -> HttpResponse:
     """Render the display page with one board selected: ``selected``, ``?board=``, or the first.
 
     The selected board is drawn, with its editor below; any form that
-    failed is shown in place of a fresh one.
+    failed is shown in place of a fresh one. A board fed by GitHub shows
+    its connection instead of the editor, with ``github_token`` and the
+    workflow to copy when it has just been made.
     """
     boards = list(display.boards.all())
     wanted = str(selected or request.GET.get("board", ""))
@@ -263,9 +275,19 @@ def _manage(
             # The Sound timing stepper's two buttons post the next step either way.
             "delay_less": max(display.sound_delay_ms - SOUND_DELAY_STEP_MS, 0),
             "delay_more": min(display.sound_delay_ms + SOUND_DELAY_STEP_MS, MAX_SOUND_DELAY_MS),
+            "feed": getattr(board, "github", None),
+            "github_token": github_token,
+            "github_workflow": (
+                github.workflow(_snapshot_url(request, board)) if github_token else ""
+            ),
         },
         status=status,
     )
+
+
+def _snapshot_url(request: HttpRequest, board: Board) -> str:
+    """Return the full address ``board``'s GitHub Action posts to."""
+    return request.build_absolute_uri(reverse("api:github", args=[board.uuid]))
 
 
 def _htmx_login_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
@@ -417,7 +439,34 @@ def board_message(request: HttpRequest, board_uuid: UUID) -> HttpResponse:
     form = MessageForm({"text": ""} if "clear" in request.POST else request.POST)
     if not form.is_valid():
         return _manage(request, board.display, selected=board.uuid, message_form=form, status=400)
-    post_message(board.display, form.cleaned_data["text"], board.name)
+    try:
+        post_message(board.display, form.cleaned_data["text"], board.name)
+    except BoardError as error:
+        form.add_error("text", str(error))
+        return _manage(request, board.display, selected=board.uuid, message_form=form, status=400)
+    return redirect(_manage_url(board.uuid))
+
+
+@require_POST
+@login_required
+def board_github(request: HttpRequest, board_uuid: UUID) -> HttpResponse:
+    """Connect a board to GitHub, or give it a new token, and show the token once.
+
+    The page is drawn from the post, not a redirect, so the token is never
+    kept anywhere to show again: reload, and it's gone.
+    """
+    board = _board(request, board_uuid)
+    token = github.connect(board)
+    display = display_for(signed_in_user(request))
+    return _manage(request, display, selected=board.uuid, github_token=token)
+
+
+@require_POST
+@login_required
+def board_github_disconnect(request: HttpRequest, board_uuid: UUID) -> HttpResponse:
+    """Stop a board showing GitHub; its Action's token stops working."""
+    board = _board(request, board_uuid)
+    github.disconnect(board)
     return redirect(_manage_url(board.uuid))
 
 

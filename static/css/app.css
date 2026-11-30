@@ -257,6 +257,10 @@ a { color: var(--action); }
   font-size: var(--type-sm);
   overflow-wrap: anywhere;
 }
+/* A file to copy, scrolled sideways. */
+.copy-field--block { flex-direction: column; align-items: stretch; }
+.copy-field--block pre { margin: 0; overflow-x: auto; }
+.copy-field--block .button { align-self: flex-start; }
 
 /* The closing action: the promise again, and the same way in. */
 .closing { padding: var(--space-2xl) 0; text-align: center; }

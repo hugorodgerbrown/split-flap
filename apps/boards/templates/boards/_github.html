@@ -1,0 +1,35 @@
+{# A board fed by GitHub, in place of its editor: where it's fed from, and, just after connecting, the token and workflow to copy (shown once). #}
+<section class="card stack" id="editor" aria-labelledby="feed-h">
+  <h2 id="feed-h">GitHub pull requests</h2>
+  {% if feed.received_at %}
+    <p>Showing <strong>{{ feed.repo }}</strong>: {{ feed.prs|length }} open pull request{{ feed.prs|length|pluralize }}.</p>
+    <p class="meta">Last update <time datetime="{{ feed.received_at.isoformat }}">{{ feed.received_at|timesince }} ago</time>.</p>
+  {% else %}
+    <p class="meta">Waiting for the repo's Action to post for the first time. Until then the board shows its name.</p>
+  {% endif %}
+
+  {% if github_token %}
+    <div class="notice stack" role="status">
+      <p><strong>Copy this token now:</strong> it's shown only once. In the repo, add it as an Actions secret called <code>RIFFLE_TOKEN</code> (Settings, Secrets and variables, Actions).</p>
+      <p class="copy-field">
+        <code class="copy-field__value" id="github-token">{{ github_token }}</code>
+        <button class="button button--secondary" type="button" data-copy="{{ github_token }}" data-copy-target="github-token" data-copied-label="Copied" hidden>Copy</button>
+      </p>
+      <p>Then save this as <code>.github/workflows/riffle.yml</code>, with your CI workflows' names under <code>workflow_run</code>, and commit it.</p>
+      <div class="copy-field copy-field--block">
+        <pre class="copy-field__value" id="github-workflow">{{ github_workflow }}</pre>
+        <button class="button button--secondary" type="button" data-copy="{{ github_workflow }}" data-copy-target="github-workflow" data-copied-label="Copied" hidden>Copy</button>
+      </div>
+    </div>
+  {% endif %}
+
+  <p class="meta">A PR opened or merged fills the board for a minute; then it lists the open ones, green for passing checks, yellow running, red failing and white for a draft. Messages from you or Claude can't be posted here while it's connected.</p>
+  <div class="button-row">
+    <form method="post" action="{% url 'boards:github' board.uuid %}">
+      {% csrf_token %}<button class="button button--secondary" type="submit">New token</button>
+    </form>
+    <form method="post" action="{% url 'boards:github_disconnect' board.uuid %}">
+      {% csrf_token %}<button class="button button--danger" type="submit">Disconnect GitHub</button>
+    </form>
+  </div>
+</section>

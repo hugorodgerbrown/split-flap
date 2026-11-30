@@ -37,7 +37,7 @@ class BoardError(ValueError):
 
 def display_for(user: AbstractBaseUser) -> Display:
     """Return ``user``'s display, making it and its first board on first use."""
-    display = Display.objects.for_user(user).prefetch_related("boards").first()
+    display = Display.objects.for_user(user).prefetch_related("boards", "boards__github").first()
     if display:
         return display
     with transaction.atomic():
@@ -49,7 +49,7 @@ def display_for(user: AbstractBaseUser) -> Display:
             Board.objects.create(display=display, name=FIRST_BOARD_NAME)
             # The uuid is the TV's secret, so it stays out of the logs.
             logger.info("Made display %s", display.pk)
-    return Display.objects.prefetch_related("boards").get(pk=display.pk)
+    return Display.objects.prefetch_related("boards", "boards__github").get(pk=display.pk)
 
 
 def check_fits(text: str) -> None:
@@ -85,6 +85,11 @@ def post_message(display: Display, text: str, name: str | None = None) -> Board:
     text = text.strip()
     check_fits(text)
     board = find_board(display, name)
+    if hasattr(board, "github"):
+        raise BoardError(
+            f"{board.name} shows a GitHub repo's pull requests, so it takes no messages: "
+            "post to another board, or disconnect GitHub on the display page."
+        )
     board.message = text
     board.posted_at = timezone.now() if text else None
     board.save(update_fields=["message", "posted_at", "updated_at"])

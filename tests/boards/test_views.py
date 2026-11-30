@@ -47,15 +47,16 @@ def test_state_is_json_with_an_etag(client: Client, user: Any) -> None:
 def test_state_query_count_is_small(
     client: Client, user: Any, django_assert_max_num_queries: Any
 ) -> None:
-    """Polling costs two queries, the display and its boards, and a third to note it was seen.
+    """Polling costs three queries, and a fourth to note that the TV was seen.
 
-    The TV polls every second, so being seen is written down only every few.
+    The three are the display, its boards and any GitHub feeds. The TV polls every
+    second, so being seen is written down only every few.
     """
     display = display_for(user)
     url = reverse("tv:state", args=[display.uuid])
-    with django_assert_max_num_queries(3):
+    with django_assert_max_num_queries(4):
         client.get(url)
-    with django_assert_max_num_queries(2):
+    with django_assert_max_num_queries(3):
         client.get(url)
 
 
@@ -408,7 +409,7 @@ def test_picking_a_board_swaps_it_in_place(signed_in: Client) -> None:
     A newer pick replaces one still loading, so a slow answer can't land last.
     """
     content = signed_in.get(reverse("boards:manage")).content.decode()
-    assert 'hx-select="#board-view" hx-select-oob="#editor,#boards"' in content
+    assert 'hx-select="#board-view" hx-select-oob="#editor,#github,#boards"' in content
     assert 'hx-swap="outerHTML show:none" hx-push-url="true" hx-sync="this:replace"' in content
     for region in ('id="board-view"', 'id="editor"', 'id="boards"'):
         assert region in content

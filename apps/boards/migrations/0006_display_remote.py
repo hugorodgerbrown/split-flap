@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("boards", "0004_display_sound_timing_and_replays"),
+        ("boards", "0005_github_feed"),
     ]
 
     operations = [
