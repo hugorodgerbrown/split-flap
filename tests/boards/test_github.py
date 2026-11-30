@@ -66,14 +66,22 @@ def test_a_snapshot_is_tidied() -> None:
         {
             "repo": " hugo/split-flap ",
             "taken_at": "2026-11-30T13:00:00Z",
-            "event": {"kind": "opened", "title": "Add  a\nthing", "author": "hugo"},
+            "event": {"kind": "opened", "title": "Add  a\nthing"},
             "prs": [{"title": "Add  a\nthing", "draft": 1}],
         }
     )
     assert cleaned["repo"] == "hugo/split-flap"
     assert cleaned["taken_at"] == NOW
-    assert cleaned["event"] == {"kind": "opened", "title": "Add a thing", "author": "hugo"}
+    assert cleaned["event"] == {"kind": "opened", "title": "Add a thing"}
     assert cleaned["prs"] == [{"title": "Add a thing", "draft": True, "checks": "none"}]
+
+
+def test_an_older_workflows_author_is_ignored() -> None:
+    """A workflow from before RAS-153 still sends an author; it's dropped, not refused."""
+    cleaned = clean_snapshot(
+        {"event": {"kind": "merged", "title": "x", "author": "hugo"}, "prs": []}
+    )
+    assert cleaned["event"] == {"kind": "merged", "title": "x"}
 
 
 @pytest.mark.parametrize(
@@ -121,13 +129,13 @@ def test_an_older_runs_event_survives_a_newer_list() -> None:
     """A CI run's newer list landing first doesn't lose the PR run's event; its list loses."""
     feed = GitHubFeedFactory.create()
     receive(feed, snapshot(taken_at="2026-11-30T13:00:05Z", prs=[pr("New")]), NOW)
-    event = {"kind": "opened", "title": "Add a thing", "author": "hugo"}
+    event = {"kind": "opened", "title": "Add a thing"}
     late = snapshot(taken_at="2026-11-30T13:00:00Z", event=event, prs=[pr("Old")])
     assert receive(feed, late, NOW)
     feed.refresh_from_db()
     assert feed.event == event
     assert [p["title"] for p in feed.prs] == ["New"]
-    older = {"kind": "merged", "title": "Older", "author": "hugo"}
+    older = {"kind": "merged", "title": "Older"}
     assert not receive(feed, snapshot(taken_at="2026-11-30T12:59:00Z", event=older), NOW)
     feed.refresh_from_db()
     assert feed.event == event
@@ -138,7 +146,7 @@ def test_an_event_turns_the_tv_to_the_board() -> None:
     feed = GitHubFeedFactory.create()
     receive(feed, snapshot(), NOW)
     assert Board.objects.get(pk=feed.board_id).posted_at is None
-    event = {"kind": "merged", "title": "Add a thing", "author": "hugo"}
+    event = {"kind": "merged", "title": "Add a thing"}
     receive(feed, snapshot(event=event), NOW)
     feed.refresh_from_db()
     assert feed.event == event
@@ -151,7 +159,7 @@ def test_an_event_turns_a_cycling_display_to_the_board_and_leaves_a_held_one() -
     feed = GitHubFeedFactory.create()
     board = Board.objects.select_related("display").get(pk=feed.board_id)
     other = BoardFactory.create(display=board.display, name="Weather", position=1)
-    event = {"kind": "merged", "title": "Add a thing", "author": "hugo"}
+    event = {"kind": "merged", "title": "Add a thing"}
     receive(feed, snapshot(prs=[pr("One")]), NOW)
     assert Display.objects.get(pk=board.display_id).board is None  # a plain update doesn't
     receive(feed, snapshot(event=event, taken_at="2026-11-30T13:00:01Z"), NOW)
@@ -164,7 +172,7 @@ def test_an_event_turns_a_cycling_display_to_the_board_and_leaves_a_held_one() -
 def test_a_snapshot_without_an_event_keeps_the_last_one() -> None:
     """A CI update a few seconds after a PR opens doesn't cut its minute short."""
     feed = GitHubFeedFactory.create()
-    event = {"kind": "opened", "title": "Add a thing", "author": "hugo"}
+    event = {"kind": "opened", "title": "Add a thing"}
     receive(feed, snapshot(event=event), NOW)
     receive(feed, snapshot(), NOW + timedelta(seconds=5))
     feed.refresh_from_db()
@@ -176,22 +184,18 @@ def test_a_snapshot_without_an_event_keeps_the_last_one() -> None:
 
 
 def test_an_event_fills_the_board_centred_without_numbers() -> None:
-    """Status, repo name, title and author; the owner and PR number stay off."""
-    text = event_message(
-        "hugo/split-flap", {"kind": "opened", "title": "GitHub board integration", "author": "hugo"}
-    )
-    assert text == "{g} PR OPENED {g}\nSPLIT-FLAP\nGitHub board\nintegration\nBY HUGO"
+    """Status, repo name and title; the author, owner and PR number stay off."""
+    text = event_message("hugo/split-flap", {"kind": "opened", "title": "GitHub board integration"})
+    assert text == "{g} PR OPENED {g}\nSPLIT-FLAP\nGitHub board\nintegration"
     assert "#" not in text
-    merged = event_message("hugo/split-flap", {"kind": "merged", "title": "x", "author": ""})
+    merged = event_message("hugo/split-flap", {"kind": "merged", "title": "x"})
     assert merged == "{v} MERGED {v}\nSPLIT-FLAP\nx"
 
 
 def test_a_long_event_still_fits() -> None:
-    """A long title keeps two rows and a long login one, so nothing is cut off on the TV."""
-    text = event_message(
-        "o/" + "r" * 60,
-        {"kind": "merged", "title": "word " * 40, "author": "a" * 39},
-    )
+    """A long title keeps three rows, so nothing is cut off on the TV."""
+    text = event_message("o/" + "r" * 60, {"kind": "merged", "title": "word " * 40})
+    assert len(text.splitlines()) == 5
     assert rows_needed(text) <= ROWS
     assert all(tiles(line) <= COLS for line in wrap(text))
 
@@ -240,7 +244,7 @@ def test_view_before_the_first_snapshot_is_the_name() -> None:
 def test_view_shows_an_event_for_a_minute_then_the_list() -> None:
     """The event, centred, until 60 seconds have passed; then the list, from the top-left."""
     feed = GitHubFeedFactory.create()
-    event = {"kind": "opened", "title": "Add a thing", "author": "hugo"}
+    event = {"kind": "opened", "title": "Add a thing"}
     receive(feed, snapshot(event=event), NOW)
     feed.refresh_from_db()
     during = view(feed.board, NOW + timedelta(seconds=59))

@@ -62,7 +62,6 @@ PROBLEMS = {
     "taken_at": "taken_at must be an ISO 8601 time with a zone.",
     "event": f"event.kind must be one of {', '.join(EVENTS)}.",
     "event.title": "event.title must be a string.",
-    "event.author": "event.author must be a string.",
     "prs": f"prs must be a list of up to {MAX_PRS} pull requests.",
     "checks": f"Each PR's checks must be one of {', '.join(CHECK_COLOURS)}.",
     "title": "title must be a string.",
@@ -139,8 +138,9 @@ def _text(value: object, field: str) -> str:
 def clean_snapshot(data: object) -> dict[str, Any]:
     """Return the snapshot ``data`` checked and tidied, or raise SnapshotError.
 
-    A snapshot is ``{"repo", "taken_at"?, "event"?: {"kind", "title", "author"},
-    "prs": [{"title", "draft", "checks"}]}``, newest PR first.
+    A snapshot is ``{"repo", "taken_at"?, "event"?: {"kind", "title"},
+    "prs": [{"title", "draft", "checks"}]}``, newest PR first. Anything else,
+    such as an event's ``author`` from an older workflow, is ignored.
     """
     if not isinstance(data, dict):
         raise SnapshotError("object")
@@ -157,7 +157,6 @@ def clean_snapshot(data: object) -> dict[str, Any]:
         event = {
             "kind": event["kind"],
             "title": _text(event.get("title", ""), "event.title"),
-            "author": _text(event.get("author", ""), "event.author"),
         }
     prs = data.get("prs")
     if not isinstance(prs, list) or len(prs) > MAX_PRS:
@@ -232,12 +231,11 @@ def _cut(text: str, tiles: int) -> str:
 
 
 def event_message(repo: str, event: dict[str, str]) -> str:
-    """Return the board for an opened or merged PR: status, repo, title, author."""
+    """Return the board for an opened or merged PR: status, repo and title, no author."""
     name = repo.rsplit("/", 1)[-1]
-    title = wrap(event["title"])[:2]
+    # The title has every row left after the status and the repo, bar a blank last one.
+    title = wrap(event["title"])[: ROWS - 3]
     lines = [EVENTS[event["kind"]], _cut(name, COLS), *title]
-    if event["author"]:
-        lines.append(_cut(f"BY {event['author']}", COLS))
     return "\n".join(line for line in lines if line)
 
 

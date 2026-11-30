@@ -42,7 +42,6 @@ jobs:
           MERGED: ${{ github.event.pull_request.merged }}
           DRAFT: ${{ github.event.pull_request.draft }}
           TITLE: ${{ github.event.pull_request.title }}
-          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -euo pipefail
           taken_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -89,8 +88,7 @@ jobs:
           fi
           event=null
           if [ -n "$kind" ]; then
-            event=$(jq -nc --arg k "$kind" --arg t "$TITLE" --arg a "$AUTHOR" \
-              '{kind: $k, title: $t, author: $a}')
+            event=$(jq -nc --arg k "$kind" --arg t "$TITLE" '{kind: $k, title: $t}')
           fi
 
           jq -nc --arg repo "$REPO" --arg at "$taken_at" --argjson event "$event" --argjson prs "$prs" \
