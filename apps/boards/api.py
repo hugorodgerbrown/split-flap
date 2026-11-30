@@ -16,7 +16,14 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from apps.boards.github import SnapshotError, clean_snapshot, receive, token_matches, view
+from apps.boards.github import (
+    PROBLEMS,
+    SnapshotError,
+    clean_snapshot,
+    receive,
+    token_matches,
+    view,
+)
 from apps.boards.models import GitHubFeed
 from apps.core.ratelimit import over_limit
 
@@ -60,10 +67,13 @@ def github_snapshot(request: HttpRequest, board_uuid: UUID) -> HttpResponse:
     if len(request.body) > MAX_BODY_BYTES:
         return _json({"error": "That snapshot is too large."}, status=413)
     try:
-        snapshot = clean_snapshot(json.loads(request.body or b"null"))
-    except (ValueError, UnicodeDecodeError) as error:
-        message = str(error) if isinstance(error, SnapshotError) else "Send valid JSON."
-        return _json({"error": message}, status=400)
+        data = json.loads(request.body or b"null")
+    except ValueError:  # UnicodeDecodeError is a ValueError
+        return _json({"error": "Send valid JSON."}, status=400)
+    try:
+        snapshot = clean_snapshot(data)
+    except SnapshotError as error:
+        return _json({"error": PROBLEMS.get(error.problem, "Send a valid snapshot.")}, status=400)
     applied = receive(feed, snapshot)
     feed.refresh_from_db()
     logger.info("GitHub snapshot for board %s: %d PRs", feed.board_id, len(feed.prs))

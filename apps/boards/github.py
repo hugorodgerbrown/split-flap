@@ -54,8 +54,28 @@ EVENTS = {"opened": "{g} PR OPENED {g}", "merged": "{v} MERGED {v}"}
 NOTHING_OPEN = "NO OPEN PULL REQUESTS"
 
 
+# What's wrong with a snapshot, worded for whoever wrote the workflow. The
+# endpoint answers with these fixed strings, never with an exception's text.
+PROBLEMS = {
+    "object": "Send a JSON object.",
+    "repo": "repo must be a string.",
+    "taken_at": "taken_at must be an ISO 8601 time with a zone.",
+    "event": f"event.kind must be one of {', '.join(EVENTS)}.",
+    "event.title": "event.title must be a string.",
+    "event.author": "event.author must be a string.",
+    "prs": f"prs must be a list of up to {MAX_PRS} pull requests.",
+    "checks": f"Each PR's checks must be one of {', '.join(CHECK_COLOURS)}.",
+    "title": "title must be a string.",
+}
+
+
 class SnapshotError(ValueError):
-    """A snapshot that can't be used, worded for whoever wrote the workflow."""
+    """A snapshot that can't be used; ``problem`` is its key in PROBLEMS."""
+
+    def __init__(self, problem: str) -> None:
+        """Keep which problem it is, and read as its wording."""
+        super().__init__(PROBLEMS[problem])
+        self.problem = problem
 
 
 @dataclass(frozen=True)
@@ -112,7 +132,7 @@ def disconnect(board: Board) -> None:
 def _text(value: object, field: str) -> str:
     """Return ``value`` as a tidy single line, or raise SnapshotError naming ``field``."""
     if not isinstance(value, str):
-        raise SnapshotError(f"{field} must be a string.")
+        raise SnapshotError(field)
     return " ".join(value.split())[:MAX_TEXT]
 
 
@@ -123,17 +143,17 @@ def clean_snapshot(data: object) -> dict[str, Any]:
     "prs": [{"title", "draft", "checks"}]}``, newest PR first.
     """
     if not isinstance(data, dict):
-        raise SnapshotError("Send a JSON object.")
+        raise SnapshotError("object")
     repo = _text(data.get("repo", ""), "repo")[:140]
     taken_at = None
     if data.get("taken_at") is not None:
         taken_at = parse_datetime(str(data["taken_at"]))
         if taken_at is None or taken_at.tzinfo is None:
-            raise SnapshotError("taken_at must be an ISO 8601 time with a zone.")
+            raise SnapshotError("taken_at")
     event = data.get("event")
     if event is not None:
         if not isinstance(event, dict) or event.get("kind") not in EVENTS:
-            raise SnapshotError(f"event.kind must be one of {', '.join(EVENTS)}.")
+            raise SnapshotError("event")
         event = {
             "kind": event["kind"],
             "title": _text(event.get("title", ""), "event.title"),
@@ -141,11 +161,11 @@ def clean_snapshot(data: object) -> dict[str, Any]:
         }
     prs = data.get("prs")
     if not isinstance(prs, list) or len(prs) > MAX_PRS:
-        raise SnapshotError(f"prs must be a list of up to {MAX_PRS} pull requests.")
+        raise SnapshotError("prs")
     cleaned = []
     for pr in prs:
         if not isinstance(pr, dict) or pr.get("checks", "none") not in CHECK_COLOURS:
-            raise SnapshotError(f"Each PR's checks must be one of {', '.join(CHECK_COLOURS)}.")
+            raise SnapshotError("checks")
         cleaned.append(
             {
                 "title": _text(pr.get("title", ""), "title"),
