@@ -221,11 +221,11 @@ def test_a_report_of_only_the_board_changes_only_the_board(client: Client, board
     ],
 )
 def test_a_report_it_cannot_use_is_refused(client: Client, boards: Any, body: str) -> None:
-    """A bad report changes nothing and says why."""
+    """A bad report changes nothing, and the answer gives away nothing of why."""
     display = boards[0]
     response = client.post(view_url(display), body, content_type="application/json")
     assert response.status_code == 400
-    assert "error" in response.json()
+    assert response.json() == {"error": "That report can't be used."}
     assert Display.objects.get(pk=display.pk).view_version == 0
 
 

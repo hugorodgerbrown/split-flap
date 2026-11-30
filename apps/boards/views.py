@@ -11,6 +11,7 @@ them is a plain form post, so they work without script.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable
 from functools import wraps
 from typing import Any
@@ -62,6 +63,8 @@ from apps.core.decorators import login_required_json, signed_in_user
 from apps.core.ratelimit import over_limit
 from apps.core.shortcuts import render
 from apps.public.connector import mcp_url
+
+logger = logging.getLogger(__name__)
 
 # How often the TV asks for new content, in seconds: often enough that a tap
 # on the display page's Remote feels like a remote. A 304 is a few bytes.
@@ -194,7 +197,9 @@ def tv_view(request: HttpRequest, display_uuid: UUID) -> HttpResponse:
         sound = _flag(report, "sound")
         set_view(display, board=board, auto_cycle=_flag(report, "auto_cycle"), speed=speed)
     except ValueError as error:  # includes a body that isn't JSON
-        return JsonResponse({"error": str(error)}, status=400)
+        # The reason goes to the log, not the answer: a parser's message isn't for the network.
+        logger.info("Refused a TV report: %s", error)
+        return JsonResponse({"error": "That report can't be used."}, status=400)
     if sound is not None and sound != display.sound:
         set_sound(display, sound)
     return JsonResponse({"version": display.view_version})
