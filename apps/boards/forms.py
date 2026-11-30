@@ -1,4 +1,4 @@
-"""Forms for a display's boards: a board's message and a new board's name, and its sound."""
+"""Forms for a display's boards: a board's message and a new board's name, and the Remote."""
 
 from typing import Any
 
@@ -8,6 +8,7 @@ from apps.boards.models import (
     MAX_MESSAGE_LENGTH,
     MAX_NAME_LENGTH,
     SOUND_DELAYS_MS,
+    SPEEDS,
     Display,
 )
 from apps.boards.services import BoardError, check_fits, check_name
@@ -73,4 +74,22 @@ class SoundDelayForm(forms.Form):
 
     sound_delay_ms = forms.TypedChoiceField(
         coerce=int, choices=[(str(ms), f"{ms} ms") for ms in SOUND_DELAYS_MS]
+    )
+
+
+class AutoCycleForm(forms.Form):
+    """Whether the display turns to the next board by itself."""
+
+    auto_cycle = forms.ChoiceField(choices=[("on", "On"), ("off", "Off")])
+
+    def on(self) -> bool:
+        """Return whether auto-cycle was turned on."""
+        return bool(self.cleaned_data["auto_cycle"] == "on")
+
+
+class SpeedForm(forms.Form):
+    """How fast the display's flaps turn."""
+
+    speed = forms.TypedChoiceField(
+        coerce=int, choices=[(str(i), name) for i, name in enumerate(SPEEDS)]
     )

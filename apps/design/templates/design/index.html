@@ -205,9 +205,20 @@
     </div>
     <a class="back-link" href="#ds-boards"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>A back link</a>
     <div class="control-strip">
-      <button class="icon-button icon-button--round" type="button" aria-label="A round icon button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button>
-      <p class="meta control-strip__status">A control strip: what it's about, then its controls</p>
+      <span class="item__title">A control strip: its controls, wrapping on a phone</span>
       <button class="switch" type="button" role="switch" aria-checked="true" aria-label="A switch in the strip"><span class="switch__track" aria-hidden="true"></span><span class="switch__state" aria-hidden="true">On</span></button>
+    </div>
+    <div class="card stack">
+      <div class="setting"><h2>A setting with a status</h2><p class="status status--live">A live status: it's there now</p></div>
+      <p class="status">A status: it was last seen a while ago</p>
+      <div class="control-strip">
+        <span class="item__title" id="ds-segmented">Segmented</span>
+        <span class="segmented" role="group" aria-labelledby="ds-segmented">
+          <button class="segmented__option" type="button" aria-pressed="false">Slow</button>
+          <button class="segmented__option" type="button" aria-pressed="true">The chosen one</button>
+          <button class="segmented__option" type="button" aria-pressed="false">Fast</button>
+        </span>
+      </div>
     </div>
     <ol class="item-list">
       <li class="item"><a class="item__main item__title" href="#ds-boards" aria-current="page">A list item, the current one</a></li>

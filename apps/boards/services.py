@@ -19,11 +19,16 @@ from apps.boards.models import (
     MAX_SOUND_DELAY_MS,
     SOUND_DELAY_STEP_MS,
     SOUND_DELAYS_MS,
+    SPEEDS,
     Board,
     Display,
 )
 
 logger = logging.getLogger(__name__)
+
+# How often polling writes down that the TV was seen: often enough for the
+# display page to say it's there, without a write on every poll.
+SEEN_EVERY_SECONDS = 5
 
 
 class BoardError(ValueError):
@@ -83,6 +88,9 @@ def post_message(display: Display, text: str, name: str | None = None) -> Board:
     board.message = text
     board.posted_at = timezone.now() if text else None
     board.save(update_fields=["message", "posted_at", "updated_at"])
+    # A cycling TV turns to a new post so it's seen; a TV holding a board stays on it.
+    if text and display.auto_cycle:
+        set_view(display, board=board)
     return board
 
 
@@ -155,9 +163,69 @@ def replay(display: Display) -> Display:
     return display
 
 
+def set_view(
+    display: Display,
+    *,
+    board: Board | None = None,
+    auto_cycle: bool | None = None,
+    speed: int | None = None,
+) -> Display:
+    """Change what ``display``'s TV shows and how; the TV follows at its next poll.
+
+    Only the settings given change. Each call moves the view's version on, even
+    when nothing differs, so a second tap on the same board still turns the TV
+    back to it.
+
+    Raises:
+        ValueError: ``board`` is on another display, or ``speed`` isn't one of SPEEDS.
+    """
+    if board is not None and board.display_id != display.pk:
+        raise ValueError("That board is on another display.")
+    if speed is not None and not 0 <= speed < len(SPEEDS):
+        raise ValueError(f"Speed is 0 to {len(SPEEDS) - 1}: {', '.join(SPEEDS)}.")
+    changes: dict[str, object] = {
+        "view_version": F("view_version") + 1,
+        "updated_at": timezone.now(),
+    }
+    if board is not None:
+        changes["board"] = board
+    if auto_cycle is not None:
+        changes["auto_cycle"] = auto_cycle
+    if speed is not None:
+        changes["speed"] = speed
+    Display.objects.filter(pk=display.pk).update(**changes)
+    display.refresh_from_db(fields=["board", "auto_cycle", "speed", "view_version", "updated_at"])
+    return display
+
+
+def reload(display: Display) -> Display:
+    """Have ``display``'s TV reload its page at its next poll."""
+    Display.objects.filter(pk=display.pk).update(
+        reloads=F("reloads") + 1, updated_at=timezone.now()
+    )
+    display.refresh_from_db(fields=["reloads", "updated_at"])
+    return display
+
+
+def mark_seen(display: Display) -> None:
+    """Note that ``display``'s TV just asked for its state, at most every few seconds.
+
+    It leaves ``updated_at`` alone: being watched isn't a change to the display.
+    """
+    now = timezone.now()
+    if display.seen_at and (now - display.seen_at).total_seconds() < SEEN_EVERY_SECONDS:
+        return
+    Display.objects.filter(pk=display.pk).update(seen_at=now)
+    display.seen_at = now
+
+
 def delete_board(board: Board) -> None:
     """Delete ``board``, unless it's its display's last one."""
     with transaction.atomic():
         if len(_boards_locked(board.display_id)) <= 1:
             raise BoardError("A display needs at least one board, so this one stays.")
+        held = Display.objects.filter(pk=board.display_id, board_id=board.pk).exists()
         board.delete()
+    # The TV was showing it: move the view on so the TV turns to the first board.
+    if held:
+        set_view(Display.objects.get(pk=board.display_id))

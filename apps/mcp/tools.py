@@ -8,7 +8,17 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from apps.boards.services import BoardError, display_for, find_board, post_message
+from apps.boards.models import SPEEDS, Display
+from apps.boards.services import (
+    BoardError,
+    display_for,
+    find_board,
+    post_message,
+    reload,
+    replay,
+    set_sound,
+    set_view,
+)
 from apps.public.pages import page_as_markdown
 
 
@@ -48,9 +58,64 @@ class Tool:
 
 
 def list_boards(user: Any, args: dict[str, Any]) -> dict[str, Any]:
-    """Return every board on the user's display and what each shows."""
+    """Return every board on the user's display, what each shows, and which is on screen."""
     display = display_for(user)
-    return {"display": display.name, "boards": [b.as_json() for b in display.boards.all()]}
+    shown = display.shown_board()
+    return {
+        "display": display.name,
+        "showing": shown.name if shown else None,
+        "boards": [b.as_json() for b in display.boards.all()],
+    }
+
+
+def _remote(display: Display) -> dict[str, Any]:
+    """Return how the display is set: the board it shows, auto-cycle, speed and sound."""
+    shown = display.shown_board()
+    return {
+        "display": display.name,
+        "showing": shown.name if shown else None,
+        "auto_cycle": display.auto_cycle,
+        "speed": SPEEDS[display.speed].lower(),
+        "sound": display.sound,
+    }
+
+
+def _flag(args: dict[str, Any], key: str) -> bool | None:
+    """Return the tool's ``key`` argument if it's a true or false, None if left out."""
+    value = args.get(key)
+    if value is not None and not isinstance(value, bool):
+        raise ToolError(f"{key} must be true or false.")
+    return value
+
+
+def control_display(user: Any, args: dict[str, Any]) -> dict[str, Any]:
+    """Work the user's display like its remote: board, auto-cycle, speed, sound, replay, reload."""
+    display = display_for(user)
+    auto_cycle, sound = _flag(args, "auto_cycle"), _flag(args, "sound")
+    board = None
+    if args.get("board") is not None:
+        try:
+            board = find_board(display, _board_name(args))
+        except BoardError as error:
+            raise ToolError(str(error)) from error
+    speed = args.get("speed")
+    names = [name.lower() for name in SPEEDS]
+    if speed is not None and speed not in names:
+        raise ToolError(f"speed must be one of: {', '.join(names)}.")
+    if board is not None or auto_cycle is not None or speed is not None:
+        set_view(
+            display,
+            board=board,
+            auto_cycle=auto_cycle,
+            speed=names.index(speed) if speed is not None else None,
+        )
+    if sound is not None:
+        set_sound(display, sound)
+    if _flag(args, "replay"):
+        replay(display)
+    if _flag(args, "reload"):
+        reload(display)
+    return _remote(display)
 
 
 def _board_name(args: dict[str, Any]) -> str | None:
@@ -112,9 +177,10 @@ TOOLS: dict[str, Tool] = {
                 "line break to start a new row. {r} {o} {y} {g} {b} {v} {w} are red, orange, "
                 "yellow, green, blue, violet and white colour tiles. These emoji show as "
                 "pictograms: ☀ ⛅ ☁ 🌧 ⛈ ❄ 🌙 ☂ 🚆 ✈ 🚗 🚲 🏠 ☕ 🎵 📰 ❤ ★ 😊 ✓ ✗ ↑ ↓ ← →. "
-                "The display turns to the board within a few seconds and shows the message until "
-                "the next one; boards fetch nothing themselves. An empty text clears the "
-                "board, which then shows its name."
+                "If the display is auto-cycling it turns to the board within a second or two; if "
+                "it's holding another board (auto-cycle off) it stays there. The board shows the "
+                "message until the next one; boards fetch nothing themselves. An empty text "
+                "clears the board, which then shows its name."
             ),
             input_schema={
                 "type": "object",
@@ -132,6 +198,43 @@ TOOLS: dict[str, Tool] = {
                 "required": ["text"],
             },
             func=post_board_message,
+            read_only=False,
+        ),
+        Tool(
+            name="control_display",
+            description=(
+                "Work the user's split-flap display like its remote: turn it to a board, turn "
+                "auto-cycle on or off (off holds the board it shows, even when something is "
+                "posted to another), set the flip speed, turn the flap sound on or off, replay "
+                "the board (flip it again from blank) or reload the display's page. Give only "
+                "what should change; the display follows within a second or two. Answers with "
+                "how the display is set now."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "board": {
+                        "type": "string",
+                        "maxLength": 40,
+                        "description": (
+                            "The board to show, by name as list_boards gives it; "
+                            "case doesn't matter."
+                        ),
+                    },
+                    "auto_cycle": {
+                        "type": "boolean",
+                        "description": "Turn to the next board every 30 seconds.",
+                    },
+                    "speed": {"type": "string", "enum": [name.lower() for name in SPEEDS]},
+                    "sound": {"type": "boolean"},
+                    "replay": {"type": "boolean", "description": "Flip the board again."},
+                    "reload": {
+                        "type": "boolean",
+                        "description": "Reload the display's page, as if just switched on.",
+                    },
+                },
+            },
+            func=control_display,
             read_only=False,
         ),
         Tool(
@@ -156,8 +259,8 @@ TOOLS: dict[str, Tool] = {
             name="list_boards",
             description=(
                 "List the boards on the user's split-flap display, in the order the display shows "
-                "them, with the message each shows. The user names their boards; an empty "
-                "message means the board shows its name."
+                "them, with the message each shows, and which board is on screen (showing). The "
+                "user names their boards; an empty message means the board shows its name."
             ),
             input_schema=NO_ARGUMENTS,
             func=list_boards,

@@ -7,6 +7,7 @@
   <script src="{% static 'js/copy.js' %}" defer></script>
   <script src="{% static 'js/flaptext.js' %}" defer></script>
   <script src="{% static 'js/board_preview.js' %}" defer></script>
+  <script src="{% static 'js/remote.js' %}" defer></script>
   <script src="{% static 'js/flap_sound.js' %}" defer></script>
   <script src="{% static 'js/flapmotion.js' %}" defer></script>
   <script src="{% static 'js/board_motion.js' %}" defer></script>
@@ -17,29 +18,9 @@
   {# The selected board, its controls and editor, then the links; the board list beside them on a wide screen. Without JavaScript every form posts and the page reloads on the same board; with it, htmx swaps the part that changed so the page stays put. #}
   <div class="split">
     <section class="stack" id="board-view" aria-label="What the display shows">
-      {% include "boards/_flapboard.html" with id="display-preview" name=board.name text=shows tag="On the display" %}
-      <div class="control-strip">
-        <form id="replay" method="post" action="{% url 'boards:replay' %}" hx-post="{% url 'boards:replay' %}" hx-swap="none">
-          {% csrf_token %}<input type="hidden" name="board" value="{{ board.uuid }}">
-          <button class="icon-button icon-button--round" type="submit" aria-label="Replay on the display" title="Replay on the display"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button>
-        </form>
-        <p class="meta control-strip__status" data-live-board="{{ board.name }}" data-posted-at="{{ board.posted_at.isoformat|default:'' }}" data-state-url="{{ state_url }}" data-poll-seconds="{{ poll_seconds }}" data-preview="display-preview"><span data-posted>{% include "boards/_posted.html" %}</span></p>
-        <div class="button-row" id="display-controls" hx-target="#display-controls" hx-select="#display-controls" hx-swap="outerHTML">
-          <form class="button-row button-row--fixed" id="sound" method="post" action="{% url 'boards:sound' %}" hx-post="{% url 'boards:sound' %}">
-            {% csrf_token %}<input type="hidden" name="board" value="{{ board.uuid }}">
-            <span class="item__title" id="sound-label">Sound</span><span id="sound-help" hidden>A soft clack as each flap turns, here and on the display. Each starts it at the first tap or key press.</span>
-            {% include "boards/_switch.html" with on=display.sound labelledby="sound-label" describedby="sound-help" %}
-          </form>
-          {% if display.sound %}
-            <form class="button-row button-row--fixed" id="sound-timing" method="post" action="{% url 'boards:sound_delay' %}" hx-post="{% url 'boards:sound_delay' %}" role="group" aria-label="Sound timing" aria-describedby="sound-timing-help" title="Sound timing: if the clack sounds late, hold the flaps back until they land together. A soundbar often needs 100 to 200 ms.">
-              {% csrf_token %}<input type="hidden" name="board" value="{{ board.uuid }}"><span id="sound-timing-help" hidden>If the clack sounds late, hold the flaps back until they land together. A soundbar often needs 100 to 200&nbsp;ms.</span>
-              <button class="icon-button" type="submit" name="sound_delay_ms" value="{{ delay_less }}" aria-label="Less delay"{% if not display.sound_delay_ms %} disabled{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-              <output class="item__title" aria-live="polite">{{ display.sound_delay_ms }}&nbsp;ms</output>
-              <button class="icon-button" type="submit" name="sound_delay_ms" value="{{ delay_more }}" aria-label="More delay"{% if delay_more == display.sound_delay_ms %} disabled{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-            </form>
-          {% endif %}
-        </div>
-      </div>
+      {% if board == shown %}{% include "boards/_flapboard.html" with id="display-preview" name=board.name text=shows tag="On the display" %}{% else %}{% include "boards/_flapboard.html" with id="display-preview" name=board.name text=shows tag="Not on the display" not_shown=True %}{% endif %}
+      <p class="meta" data-live-board="{{ board.name }}" data-posted-at="{{ board.posted_at.isoformat|default:'' }}" data-state-url="{{ state_url }}" data-poll-seconds="{{ poll_seconds }}" data-preview="display-preview"><span data-posted>{% include "boards/_posted.html" %}</span></p>
+      {% include "boards/_remote.html" %}
     </section>
 
     <section class="card stack split__side" id="boards" aria-labelledby="boards-h">
@@ -49,6 +30,7 @@
         {% for each in boards %}
           <li class="item">
             <a class="item__main item__title" href="?board={{ each.uuid }}" hx-get="?board={{ each.uuid }}"{% if each == board %} aria-current="page"{% endif %}>{{ each.name }}</a>
+            <span class="status status--live" data-on-display="{{ each.uuid }}"{% if each != shown %} hidden{% endif %}>On the display</span>
             <div class="item__actions">
               {% if boards|length > 1 %}<a class="icon-button" href="{% url 'boards:delete' each.uuid %}" aria-label="Delete {{ each.name }}…" title="Delete {{ each.name }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></a>{% endif %}
             </div>

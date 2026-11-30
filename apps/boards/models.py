@@ -39,6 +39,10 @@ MAX_SOUND_DELAY_MS = 500
 SOUND_DELAY_STEP_MS = 50
 SOUND_DELAYS_MS = tuple(range(0, MAX_SOUND_DELAY_MS + 1, SOUND_DELAY_STEP_MS))
 
+# The TV's flip speeds, slowest first, as its own Speed buttons name them.
+SPEEDS = ("Slow", "Normal", "Fast")
+NORMAL_SPEED = 1
+
 
 class DisplayQuerySet(models.QuerySet["Display"]):
     """Queries over displays."""
@@ -62,6 +66,21 @@ class Display(BaseModel):
     # Bumped by the display page's Replay button; the TV flips its board again
     # whenever it changes.
     replays = models.PositiveIntegerField(default=0)
+    # Bumped by the display page's Reload button; the TV reloads its page.
+    reloads = models.PositiveIntegerField(default=0)
+    # What the TV is showing, kept by whichever was used last: the display
+    # page's Remote, Claude, or the TV's own remote, which reports back.
+    # No board means the first.
+    board = models.ForeignKey(
+        "Board", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    auto_cycle = models.BooleanField(default=True)
+    speed = models.PositiveSmallIntegerField(default=NORMAL_SPEED)
+    # Bumped by every change to the four settings above, so a TV can tell a
+    # change made elsewhere from the echo of its own.
+    view_version = models.PositiveIntegerField(default=0)
+    # When the TV last asked for its state; the display page says so.
+    seen_at = models.DateTimeField(null=True, blank=True)
 
     objects = DisplayQuerySet.as_manager()
 
@@ -74,16 +93,37 @@ class Display(BaseModel):
         """Return the display's name."""
         return self.name
 
+    def shown_board(self) -> Board | None:
+        """Return the board the TV is showing: the one it holds, or the first."""
+        boards = list(self.boards.all())
+        return next((b for b in boards if b.pk == self.board_id), boards[0] if boards else None)
+
+    def view(self) -> dict[str, object]:
+        """Return what the TV shows and how: its board, cycle and speed."""
+        shown = self.shown_board()
+        return {
+            "board": str(shown.uuid) if shown else None,
+            "auto_cycle": self.auto_cycle,
+            "speed": self.speed,
+            "version": self.view_version,
+        }
+
     def state(self) -> dict[str, object]:
-        """Return what the TV needs to draw every board, and a version for caching."""
-        boards = [board.as_json() for board in self.boards.all()]
-        settings_ = (self.sound, self.sound_delay_ms, self.replays)
+        """Return what the TV needs to draw every board, and a version for caching.
+
+        ``seen_at`` is left out of the version: it changes with every poll.
+        """
+        boards = [{"uuid": str(b.uuid), **b.as_json()} for b in self.boards.all()]
+        view = self.view()
+        settings_ = (self.sound, self.sound_delay_ms, self.replays, self.reloads, view)
         version = hashlib.sha256(repr((settings_, boards)).encode()).hexdigest()[:16]
         return {
             "name": self.name,
             "sound": self.sound,
             "sound_delay_ms": self.sound_delay_ms,
             "replays": self.replays,
+            "reloads": self.reloads,
+            "view": view,
             "boards": boards,
             "version": version,
         }

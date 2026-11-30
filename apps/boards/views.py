@@ -1,13 +1,16 @@
 """Views for the display: the TV's board and state, and the signed-in pages.
 
-The TV's two views need no sign-in: the display's uuid in the address is
-the secret, so anyone with the link can watch the board but nobody can
-change it from there. The signed-in pages show the display and its boards,
-and every change to them is a plain form post, so they work without script.
+The TV's views need no sign-in: the display's uuid in the address is the
+secret. Anyone with the link can watch the board, and the TV reports back
+what it shows (its board, cycle, speed and sound) so the display page's
+Remote stays true, but nobody can change a message or a board from there.
+The signed-in pages show the display and its boards, and every change to
+them is a plain form post, so they work without script.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from functools import wraps
 from typing import Any
@@ -20,15 +23,25 @@ from django.http import HttpRequest, HttpResponse, HttpResponseNotModified, Json
 from django.shortcuts import get_object_or_404, redirect
 from django.templatetags.static import static
 from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from apps.boards.forms import BoardNameForm, MessageForm, SoundDelayForm, SoundForm
+from apps.boards.forms import (
+    AutoCycleForm,
+    BoardNameForm,
+    MessageForm,
+    SoundDelayForm,
+    SoundForm,
+    SpeedForm,
+)
 from apps.boards.layout import COLOURS, PICTOGRAMS, Tile, board_tiles
 from apps.boards.models import (
     MAX_BOARDS,
     MAX_MESSAGE_LENGTH,
     MAX_SOUND_DELAY_MS,
     SOUND_DELAY_STEP_MS,
+    SPEEDS,
     Board,
     Display,
 )
@@ -37,17 +50,30 @@ from apps.boards.services import (
     add_board,
     delete_board,
     display_for,
+    mark_seen,
     post_message,
+    reload,
     replay,
     set_sound,
     set_sound_delay,
+    set_view,
 )
-from apps.core.decorators import signed_in_user
+from apps.core.decorators import login_required_json, signed_in_user
+from apps.core.ratelimit import over_limit
 from apps.core.shortcuts import render
 from apps.public.connector import mcp_url
 
-# How often the TV asks for new content, in seconds.
-POLL_SECONDS = 5
+# How often the TV asks for new content, in seconds: often enough that a tap
+# on the display page's Remote feels like a remote. A 304 is a few bytes.
+POLL_SECONDS = 1
+
+# How many reports a TV may send a minute: its remote's key presses and
+# auto-cycle's turns, with room for someone holding an arrow key down.
+VIEW_REPORTS_PER_MINUTE = 120
+
+# How long after its last poll the display page still says the TV is on. The
+# TV polls every second and that's written down every few (services.mark_seen).
+SEEN_RECENTLY_SECONDS = 15
 
 # The pictograms drawn for the app's pages, one <symbol> each.
 PICTOGRAMS_SVG = "img/pictograms.svg"
@@ -76,6 +102,13 @@ PALETTE = [
 ]
 
 
+def _seen_recently(display: Display) -> bool:
+    """Return whether the TV asked for its state lately, so it's on now."""
+    if display.seen_at is None:
+        return False
+    return (timezone.now() - display.seen_at).total_seconds() < SEEN_RECENTLY_SECONDS
+
+
 def _display(display_uuid: UUID) -> Display:
     """Return the display with this uuid and its boards, or 404."""
     return get_object_or_404(Display.objects.prefetch_related("boards"), uuid=display_uuid)
@@ -91,6 +124,7 @@ def tv(request: HttpRequest, display_uuid: UUID) -> HttpResponse:
         {
             "display": display,
             "state_url": reverse("tv:state", args=[display.uuid]),
+            "view_url": reverse("tv:view", args=[display.uuid]),
             "poll_seconds": POLL_SECONDS,
         },
     )
@@ -98,8 +132,13 @@ def tv(request: HttpRequest, display_uuid: UUID) -> HttpResponse:
 
 @require_GET
 def tv_state(request: HttpRequest, display_uuid: UUID) -> HttpResponse:
-    """What every board shows, as JSON. Answers 304 while nothing has changed."""
-    state = _display(display_uuid).state()
+    """What every board shows, as JSON. Answers 304 while nothing has changed.
+
+    Each poll also notes that the TV was seen, for the display page.
+    """
+    display = _display(display_uuid)
+    mark_seen(display)
+    state = display.state()
     etag = f'"{state["version"]}"'
     if request.headers.get("If-None-Match") == etag:
         response: HttpResponse = HttpResponseNotModified()
@@ -108,6 +147,57 @@ def tv_state(request: HttpRequest, display_uuid: UUID) -> HttpResponse:
     response["ETag"] = etag
     response["Cache-Control"] = "no-cache"
     return response
+
+
+def _report(body: bytes) -> dict[str, Any]:
+    """Return the TV's report, or raise ValueError if it isn't a JSON object."""
+    report = json.loads(body or b"{}")
+    if not isinstance(report, dict):
+        raise ValueError("The report is a JSON object.")
+    return report
+
+
+def _flag(report: dict[str, Any], key: str) -> bool | None:
+    """Return the report's ``key`` if it's a true or false, None if it's left out."""
+    value = report.get(key)
+    if value is not None and not isinstance(value, bool):
+        raise ValueError(f"{key} is true or false.")
+    return value
+
+
+# The TV sends no cookies, so there's no session for a forged request to ride
+# on; the uuid in the address is the secret, as for its state.
+@csrf_exempt  # nosemgrep: python.django.security.audit.csrf-exempt.no-csrf-exempt
+@require_POST
+def tv_view(request: HttpRequest, display_uuid: UUID) -> HttpResponse:
+    """Take the TV's report of what it shows after its own remote or auto-cycle moved it.
+
+    The report is JSON with any of ``board`` (a board's uuid), ``auto_cycle``,
+    ``speed`` and ``sound``. It answers with the view's new version, so the TV
+    can tell this change from one made elsewhere.
+    """
+    display = _display(display_uuid)
+    if over_limit("tv-view", str(display.uuid), limit=VIEW_REPORTS_PER_MINUTE, window_seconds=60):
+        return JsonResponse({"error": "Too many reports; try again in a minute."}, status=429)
+    try:
+        report = _report(request.body)
+        board = None
+        if report.get("board") is not None:
+            board = next(
+                (b for b in display.boards.all() if str(b.uuid) == str(report["board"])), None
+            )
+            if board is None:
+                raise ValueError("There's no such board on this display.")
+        speed = report.get("speed")
+        if speed is not None and (isinstance(speed, bool) or not isinstance(speed, int)):
+            raise ValueError("speed is a whole number.")
+        sound = _flag(report, "sound")
+        set_view(display, board=board, auto_cycle=_flag(report, "auto_cycle"), speed=speed)
+    except ValueError as error:  # includes a body that isn't JSON
+        return JsonResponse({"error": str(error)}, status=400)
+    if sound is not None and sound != display.sound:
+        set_sound(display, sound)
+    return JsonResponse({"version": display.view_version})
 
 
 def _board(request: HttpRequest, board_uuid: UUID) -> Board:
@@ -157,7 +247,10 @@ def _manage(
             "palette": PALETTE,
             "max_message_length": MAX_MESSAGE_LENGTH,
             "tv_url": request.build_absolute_uri(reverse("tv:board", args=[display.uuid])),
-            "state_url": reverse("tv:state", args=[display.uuid]),
+            "state_url": reverse("boards:state"),
+            "shown": display.shown_board(),
+            "seen_recently": _seen_recently(display),
+            "speeds": list(enumerate(SPEEDS)),
             "poll_seconds": POLL_SECONDS,
             "mcp_url": mcp_url(),
             "form": add_form or BoardNameForm(display),
@@ -227,6 +320,65 @@ def display_replay(request: HttpRequest) -> HttpResponse:
     """Have the display flip its board again, without changing the message."""
     replay(display_for(signed_in_user(request)))
     return redirect(_manage_url(request.POST.get("board"), "#replay"))
+
+
+@require_POST
+@_htmx_login_required
+def display_reload(request: HttpRequest) -> HttpResponse:
+    """Have the display reload its page, as if it had just been switched on."""
+    reload(display_for(signed_in_user(request)))
+    return redirect(_manage_url(request.POST.get("board"), "#remote"))
+
+
+@require_POST
+@_htmx_login_required
+def display_show(request: HttpRequest) -> HttpResponse:
+    """Turn the display to one board (the ``show`` field, a board's uuid)."""
+    display = display_for(signed_in_user(request))
+    wanted = request.POST.get("show", "")
+    board = next((b for b in display.boards.all() if str(b.uuid) == wanted), None)
+    if board is None:
+        return HttpResponse("There's no such board on your display.", status=400)
+    set_view(display, board=board)
+    return redirect(_manage_url(request.POST.get("board"), "#remote"))
+
+
+@require_POST
+@_htmx_login_required
+def display_auto_cycle(request: HttpRequest) -> HttpResponse:
+    """Turn the display's auto-cycle on, or off to hold the board it shows."""
+    display = display_for(signed_in_user(request))
+    form = AutoCycleForm(request.POST)
+    if form.is_valid():
+        set_view(display, auto_cycle=form.on())
+    return redirect(_manage_url(request.POST.get("board"), "#remote"))
+
+
+@require_POST
+@_htmx_login_required
+def display_speed(request: HttpRequest) -> HttpResponse:
+    """Set how fast the display's flaps turn."""
+    display = display_for(signed_in_user(request))
+    form = SpeedForm(request.POST)
+    if form.is_valid():
+        set_view(display, speed=form.cleaned_data["speed"])
+    return redirect(_manage_url(request.POST.get("board"), "#remote"))
+
+
+@require_GET
+@login_required_json
+def display_state(request: HttpRequest) -> HttpResponse:
+    """The signed-in user's display as its TV sees it, and when the TV was last seen.
+
+    The display page polls this to keep its preview and Remote true. It has no
+    ETag, since ``seen_at`` moves on while the TV's own state stays the same.
+    """
+    display = display_for(signed_in_user(request))
+    state = display.state()
+    state["seen_at"] = display.seen_at.isoformat() if display.seen_at else None
+    response = JsonResponse(state)
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 @require_POST

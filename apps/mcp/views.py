@@ -33,8 +33,10 @@ SERVER_INFO = {"name": "split-flap", "title": APP_NAME, "version": "1.0.0"}
 INSTRUCTIONS = (
     f"{APP_NAME} is a split-flap display for the signed-in user's screens. They name "
     "their boards; list_boards lists them, post_message shows a message on one and "
-    "get_board reads one back. For questions about privacy or personal data use "
-    "privacy_policy; for the terms, terms_of_service; for how to use the app, help."
+    "get_board reads one back. control_display works the display like its remote: which "
+    "board it shows, auto-cycle, speed, sound, replay and reload. For questions about "
+    "privacy or personal data use privacy_policy; for the terms, terms_of_service; for "
+    "how to use the app, help."
 )
 
 PARSE_ERROR = -32700

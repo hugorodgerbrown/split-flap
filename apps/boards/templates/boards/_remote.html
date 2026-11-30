@@ -1,0 +1,57 @@
+{# The Remote: every control the TV's own remote has. Each is a plain form post; with htmx only this card is swapped, and board_preview.js keeps it in step with the TV. #}
+<section class="card stack" id="remote" aria-labelledby="remote-h" hx-target="#remote" hx-select="#remote" hx-swap="outerHTML" data-remote data-display-name="{{ display.name }}">
+  <div class="setting">
+    <h2 id="remote-h">Remote</h2>
+    <p class="status{% if seen_recently %} status--live{% endif %}" data-remote-status aria-live="polite">{% if seen_recently %}{{ display.name }} is showing {{ shown.name }}{% elif display.seen_at %}{{ display.name }} was last seen {{ display.seen_at|timesince }} ago{% else %}Open your display link on a screen to see it here{% endif %}</p>
+  </div>
+
+  <form class="control-strip" method="post" action="{% url 'boards:show' %}" hx-post="{% url 'boards:show' %}">
+    {% csrf_token %}<input type="hidden" name="board" value="{{ board.uuid }}">
+    <span class="item__title" id="showing-label">Showing</span>
+    <span class="segmented" role="group" aria-labelledby="showing-label">
+      {% for each in boards %}<button class="segmented__option" type="submit" name="show" value="{{ each.uuid }}" aria-pressed="{% if each == shown %}true{% else %}false{% endif %}" data-show="{{ each.uuid }}">{{ each.name }}</button>{% endfor %}
+    </span>
+  </form>
+
+  <div class="control-strip">
+    <form class="button-row button-row--fixed" id="auto-cycle" method="post" action="{% url 'boards:auto_cycle' %}" hx-post="{% url 'boards:auto_cycle' %}">
+      {% csrf_token %}<input type="hidden" name="board" value="{{ board.uuid }}">
+      <span class="item__title" id="auto-cycle-label">Auto-cycle</span><span id="auto-cycle-help" hidden>Turn to the next board every 30 seconds. Off holds the board it's showing, even when something new is posted to another.</span>
+      {% include "boards/_switch.html" with name="auto_cycle" on=display.auto_cycle labelledby="auto-cycle-label" describedby="auto-cycle-help" %}
+    </form>
+    <form class="button-row button-row--fixed" id="speed" method="post" action="{% url 'boards:speed' %}" hx-post="{% url 'boards:speed' %}">
+      {% csrf_token %}<input type="hidden" name="board" value="{{ board.uuid }}">
+      <span class="item__title" id="speed-label">Speed</span>
+      <span class="segmented" role="group" aria-labelledby="speed-label">
+        {% for value, label in speeds %}<button class="segmented__option" type="submit" name="speed" value="{{ value }}" aria-pressed="{% if value == display.speed %}true{% else %}false{% endif %}" data-speed="{{ value }}">{{ label }}</button>{% endfor %}
+      </span>
+    </form>
+  </div>
+
+  <div class="control-strip">
+    <form class="button-row button-row--fixed" id="sound" method="post" action="{% url 'boards:sound' %}" hx-post="{% url 'boards:sound' %}">
+      {% csrf_token %}<input type="hidden" name="board" value="{{ board.uuid }}">
+      <span class="item__title" id="sound-label">Sound</span><span id="sound-help" hidden>A soft clack as each flap turns, here and on the display. Each starts it at the first tap or key press.</span>
+      {% include "boards/_switch.html" with on=display.sound labelledby="sound-label" describedby="sound-help" %}
+    </form>
+    {% if display.sound %}
+      <form class="button-row button-row--fixed" id="sound-timing" method="post" action="{% url 'boards:sound_delay' %}" hx-post="{% url 'boards:sound_delay' %}" role="group" aria-label="Sound timing" aria-describedby="sound-timing-help" title="Sound timing: if the clack sounds late, hold the flaps back until they land together. A soundbar often needs 100 to 200 ms.">
+        {% csrf_token %}<input type="hidden" name="board" value="{{ board.uuid }}"><span id="sound-timing-help" hidden>If the clack sounds late, hold the flaps back until they land together. A soundbar often needs 100 to 200&nbsp;ms.</span>
+        <button class="icon-button" type="submit" name="sound_delay_ms" value="{{ delay_less }}" aria-label="Less delay"{% if not display.sound_delay_ms %} disabled{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <output class="item__title" aria-live="polite">{{ display.sound_delay_ms }}&nbsp;ms</output>
+        <button class="icon-button" type="submit" name="sound_delay_ms" value="{{ delay_more }}" aria-label="More delay"{% if delay_more == display.sound_delay_ms %} disabled{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      </form>
+    {% endif %}
+  </div>
+
+  <div class="control-strip">
+    <form id="replay" method="post" action="{% url 'boards:replay' %}" hx-post="{% url 'boards:replay' %}" hx-swap="none">
+      {% csrf_token %}<input type="hidden" name="board" value="{{ board.uuid }}">
+      <button class="button button--secondary" type="submit" title="Flip the board again, as it was">Replay</button>
+    </form>
+    <form id="reload" method="post" action="{% url 'boards:reload' %}" hx-post="{% url 'boards:reload' %}" hx-swap="none">
+      {% csrf_token %}<input type="hidden" name="board" value="{{ board.uuid }}">
+      <button class="button button--secondary" type="submit" title="Reload the display's page, as if it had just been switched on">Reload the display</button>
+    </form>
+  </div>
+</section>

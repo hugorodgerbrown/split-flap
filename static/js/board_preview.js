@@ -4,7 +4,8 @@
  * The server draws the board (boards/_flapboard.html). With this file the
  * preview follows the editor ("Draft", row counts, Save only for a change
  * that fits), palette keys type their code, and a Routine's post appears
- * live. board_motion.js makes it flip.
+ * live. board_motion.js makes it flip. Each answer goes out as a display:state
+ * event, for remote.js.
  */
 (function () {
   'use strict';
@@ -91,7 +92,7 @@
       const { rows, fits } = measure(text);
       const draft = text.trim() !== form.dataset.saved.trim();
       draw(board, form.dataset.name, text.trim() || form.dataset.name);
-      tag.textContent = draft ? DRAFT : SAVED;
+      tag.textContent = draft ? DRAFT : board.dataset.notShown === 'true' ? 'Not on the display' : SAVED;
       rowCount.textContent = fits
         ? rows + ' of ' + ROWS + ' rows'
         : rows + ' of ' + ROWS + ' rows: shorten it so nothing is cut off';
@@ -153,6 +154,8 @@
         if (response.status === 200) {
           etag = response.headers.get('ETag');
           const state = await response.json();
+          // remote.js keeps the Remote and the board list on it.
+          document.dispatchEvent(new CustomEvent('display:state', { detail: state }));
           const found = state.boards.find(function (b) { return b.name === name; });
           if (found && found.posted_at !== shown) {
             posted(status.querySelector('[data-posted]'), found.posted_at);

@@ -17,6 +17,12 @@
  * reports plus the display's Sound timing (state.sound_delay_ms). The display
  * page's Replay button (state.replays) flips the board again from blank, as do
  * the HUD's Replay button and the R key, so the sound can be checked on this screen.
+ *
+ * Which board shows, auto-cycle and flip speed are the display's (state.view),
+ * set from the display page's Remote or Claude. This screen follows each change
+ * (state.view.version moves on), and reports its own (its remote, its keys,
+ * auto-cycle turning) to data-view-url, so the Remote shows what's really here.
+ * The Remote's Reload (state.reloads) reloads this page.
  */
 (() => {
   const { COLS, ROWS, message } = self.FlapText;
@@ -24,12 +30,11 @@
   const CYCLE_MS = 30000;
   // Flip speed presets: each multiplies flap timing and the cascade delay.
   const SPEEDS = [{ name: 'Slow', k: 1.8 }, { name: 'Normal', k: 1 }, { name: 'Fast', k: 0.5 }];
-  let speed = 1;
-  try { const v = localStorage.getItem('splitflap.speed'); if (v !== null && SPEEDS[+v]) speed = +v; } catch (e) {}
-
 
   // ---- Boards: whatever the server says each one shows, filled by poll() ----
   const root = document.getElementById('board');
+  // The display's speed, as the page was drawn; the server keeps it.
+  let speed = SPEEDS[+root.dataset.speed] ? +root.dataset.speed : 1;
   let BOARDS = [];
 
   // A posted message, or the board's name while it has none.
@@ -140,7 +145,7 @@
     BOARDS.forEach((b, i) => {
       const btn = document.createElement('button');
       btn.type = 'button'; btn.role = 'tab'; btn.textContent = b.name;
-      btn.addEventListener('click', () => select(i));
+      btn.addEventListener('click', () => pick(i));
       tabs.appendChild(btn);
       const led = document.createElement('span');
       led.className = 'led';
@@ -159,8 +164,14 @@
     show(renderBoard(BOARDS[active]));
   }
 
+  // Turn to a board here, and tell the server so the display page knows.
+  function pick(i) {
+    select(i);
+    if (BOARDS.length) report({ board: BOARDS[active].uuid });
+  }
+
   setInterval(() => {
-    if (auto && Date.now() - lastSwitch > CYCLE_MS) select(active + 1);
+    if (auto && Date.now() - lastSwitch > CYCLE_MS) pick(active + 1);
     else show(renderBoard(BOARDS[active]));
   }, 1000);
 
@@ -171,6 +182,7 @@
   const soundHint = document.getElementById('soundHint');
 
   function setAuto(v) { auto = v; lastSwitch = Date.now(); cycleBtn.setAttribute('aria-pressed', v); }
+  function toggleAuto() { setAuto(!auto); report({ auto_cycle: auto }); }
   const canPlay = Boolean(window.AudioContext || window.webkitAudioContext);
   function showSound() {
     soundBtn.setAttribute('aria-pressed', sound.on);
@@ -194,7 +206,11 @@
   function toggleSound() {
     // A press while the sound waits for one starts it, rather than turning it off.
     if (sound.on && !sound.running()) startSound();
-    else setSound(!sound.on);
+    else {
+      setSound(!sound.on);
+      // Reported, it's the display's setting now; otherwise it's this screen's until that changes.
+      if (report({ sound: sound.on })) soundSetting = sound.on;
+    }
   }
   function toggleFs() {
     try {
@@ -207,7 +223,7 @@
   SPEEDS.forEach((sp, i) => {
     const btn = document.createElement('button');
     btn.type = 'button'; btn.textContent = sp.name;
-    btn.addEventListener('click', () => setSpeed(i));
+    btn.addEventListener('click', () => changeSpeed(i));
     speedGroup.appendChild(btn);
   });
   function setSpeed(i) {
@@ -215,11 +231,11 @@
     [...speedGroup.children].forEach((b, j) => {
       b.setAttribute('aria-pressed', j === speed);
     });
-    try { localStorage.setItem('splitflap.speed', speed); } catch (e) {}
   }
+  function changeSpeed(i) { setSpeed(i); report({ speed: speed }); }
   setSpeed(speed);
 
-  cycleBtn.addEventListener('click', () => setAuto(!auto));
+  cycleBtn.addEventListener('click', toggleAuto);
   soundBtn.addEventListener('click', toggleSound);
   document.getElementById('replay').addEventListener('click', replay);
   document.getElementById('fs').addEventListener('click', toggleFs);
@@ -234,14 +250,14 @@
     poke();
     if (e.target.closest?.('button') && (e.key === 'Enter' || e.key === ' ')) return;
     const k = e.key.toLowerCase();
-    if (k === 'arrowright') select(active + 1);
-    else if (k === 'arrowleft') select(active - 1);
-    else if (/^[1-9]$/.test(k) && +k <= BOARDS.length) select(+k - 1);
-    else if (k === ' ') { e.preventDefault(); setAuto(!auto); }
+    if (k === 'arrowright') pick(active + 1);
+    else if (k === 'arrowleft') pick(active - 1);
+    else if (/^[1-9]$/.test(k) && +k <= BOARDS.length) pick(+k - 1);
+    else if (k === ' ') { e.preventDefault(); toggleAuto(); }
     else if (k === 's') toggleSound();
     else if (k === 'r') replay();
-    else if (k === '-' || k === '_') setSpeed(speed - 1);
-    else if (k === '=' || k === '+') setSpeed(speed + 1);
+    else if (k === '-' || k === '_') changeSpeed(speed - 1);
+    else if (k === '=' || k === '+') changeSpeed(speed + 1);
     else if (k === 'f') toggleFs();
   });
 
@@ -270,15 +286,55 @@
     showSound();
   });
 
+  // ---- Reports: tell the server what this screen did, so the Remote shows it ----
+  // The view's version this screen is on; -1 until the first answer, which it follows.
+  let viewVersion = -1;
+  let pending = null;   // changes waiting to be sent
+  let sending = false;  // a report is on its way
+  let reportTimer = null;
+  // Collect changes for a moment (a held arrow key is one report), then send them.
+  // Returns whether this screen reports at all (a page drawn without data-view-url doesn't).
+  function report(fields) {
+    if (!root.dataset.viewUrl) return false;
+    pending = Object.assign(pending || {}, fields);
+    clearTimeout(reportTimer);
+    reportTimer = setTimeout(sendReport, 250);
+    return true;
+  }
+  async function sendReport() {
+    if (sending || !pending) return;
+    const body = JSON.stringify(pending);
+    pending = null;
+    sending = true;
+    try {
+      const response = await fetch(root.dataset.viewUrl, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+      });
+      if (response.ok) viewVersion = Math.max(viewVersion, (await response.json()).version);
+    } catch (e) {
+      // Offline: this screen keeps its change; the Remote catches up when it next reports.
+    }
+    sending = false;
+    if (pending) sendReport();
+  }
+  // Follow a change made elsewhere: the Remote, Claude, another screen, or a new post.
+  function follow(view) {
+    const i = BOARDS.findIndex(b => b.uuid === view.board);
+    if (i >= 0 && i !== active) select(i);
+    if (Boolean(view.auto_cycle) !== auto) setAuto(Boolean(view.auto_cycle));
+    if (SPEEDS[view.speed] && view.speed !== speed) setSpeed(view.speed);
+    viewVersion = view.version;
+  }
+
   // ---- Live content: ask the server what each board shows ----
   let etag = null;
-  let lastPosted = null;  // newest posted_at seen; null until the first answer
   // The display page's sound setting, as last seen. The page carries it, so a tap
   // before the first poll still starts the sound.
   let soundSetting = root.dataset.sound === 'on';
   setSound(soundSetting);
   sound.delayMs = +root.dataset.soundDelay || 0;
   let replays = root.dataset.replays ?? null;
+  const reloads = root.dataset.reloads ?? null;
   async function poll() {
     try {
       const response = await fetch(root.dataset.stateUrl, {
@@ -289,17 +345,18 @@
         etag = response.headers.get('ETag');
         const state = await response.json();
         setBoards(state.boards);
-        if (Boolean(state.sound) !== soundSetting) {
+        if (!pending && !sending && Boolean(state.sound) !== soundSetting) {
           soundSetting = Boolean(state.sound);
           setSound(soundSetting);
         }
         sound.delayMs = +state.sound_delay_ms || 0;
-        const newest = state.boards.reduce((a, b) => ((b.posted_at || '') > (a.posted_at || '') ? b : a), {});
-        // Something new was posted since we last looked: turn to that board so it's seen.
-        if (lastPosted !== null && newest.posted_at && newest.posted_at > lastPosted) {
-          select(state.boards.indexOf(newest));
+        // Reload pressed on the display page since the page was drawn.
+        if (reloads !== null && state.reloads !== undefined && String(state.reloads) !== reloads) {
+          location.reload();
+          return;
         }
-        lastPosted = newest.posted_at || '';
+        // Changed elsewhere, and not by a report of ours still on its way.
+        if (state.view && !pending && !sending && state.view.version > viewVersion) follow(state.view);
         // Replay pressed on the display page since the page was drawn.
         const replayed = replays !== null && String(state.replays) !== replays;
         replays = String(state.replays);

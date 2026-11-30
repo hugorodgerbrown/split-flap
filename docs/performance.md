@@ -4,7 +4,7 @@ Budgets, and what holds each one.
 
 | Budget | Value | Held by |
 | --- | --- | --- |
-| Precached shell (what the worker downloads on install) | 150 KB uncompressed | `tests/test_performance.py` |
+| Precached shell (what the worker downloads on install) | 160 KB uncompressed (the template says 150: [why](decisions/the-offline-shell-is-160-kb.md)) | `tests/test_performance.py` |
 | Page weight | 250 KB | Lighthouse `total-byte-weight` |
 | Lighthouse performance (desktop) | ≥ 0.9 | `.github/workflows/lighthouse.yml` |
 | Lighthouse accessibility, best practices | ≥ 0.95 | same |
