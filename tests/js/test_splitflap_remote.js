@@ -52,7 +52,10 @@ async function load(attrs = 'data-view-url="/d/x/view.json" data-speed="1"', { p
       state = { ...state, view: { ...state.view, ...report, board, version } };
       return { ok: true, json: async () => ({ version }) };
     }
-    return { status: 200, headers: { get: () => null }, json: async () => state };
+    // An ETag that moves with the state, and a 304 while it's the one sent, as views.tv_state does.
+    const tag = JSON.stringify(state);
+    if (options.headers?.['If-None-Match'] === tag) return { status: 304 };
+    return { status: 200, headers: { get: () => tag }, json: async () => state };
   }));
   vi.resetModules();
   await import('../../static/js/splitflap.js');
