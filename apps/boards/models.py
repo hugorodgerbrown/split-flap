@@ -209,7 +209,7 @@ class GitHubFeed(BaseModel):
     repo = models.CharField(max_length=140, blank=True)
     # The open pull requests, newest first: {"title", "draft", "checks"} each.
     prs = models.JSONField(default=list, blank=True)
-    # The last PR opened or merged, {"kind", "title", "author"}, and when it came.
+    # The last PR opened or merged, {"kind", "title"}, and when it came.
     event = models.JSONField(null=True, blank=True)
     event_at = models.DateTimeField(null=True, blank=True)
     # When the snapshot was taken, by the Action's clock, so an older one

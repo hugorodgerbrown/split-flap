@@ -8,8 +8,10 @@ for review) or merged, the whole board shows it for a minute:
 SPLIT-FLAP
 GITHUB BOARD
 INTEGRATION
-BY HUGORODGERBROWN
 ```
+
+The title gets up to three rows. The author isn't shown: every PR on the
+board is the owner's.
 
 The rest of the time it lists the open PRs, newest first, one per row
 from the top-left corner. Each row is a colour tile, a blank tile, then
@@ -53,12 +55,13 @@ the job's own `GITHUB_TOKEN`, then posts one snapshot:
 {
   "repo": "owner/name",
   "taken_at": "2026-11-30T13:00:00Z",
-  "event": {"kind": "opened", "title": "…", "author": "login"},
+  "event": {"kind": "opened", "title": "…"},
   "prs": [{"title": "…", "draft": false, "checks": "passing"}]
 }
 ```
 
-`event` is `null` unless a PR was just opened or merged. `checks` is one of
+`event` is `null` unless a PR was just opened or merged. An event's
+`author`, which older copies of the workflow send, is accepted and ignored. `checks` is one of
 `passing`, `running`, `failing` or `none`.
 
 The endpoint, `POST /api/boards/<board uuid>/github`:
