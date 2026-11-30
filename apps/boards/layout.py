@@ -14,6 +14,12 @@ from typing import NamedTuple
 COLS = 22
 ROWS = 6
 
+# How a board lays its rows out: centred (every board), or from the top-left
+# corner (a GitHub board's list, so its colour tiles line up down the edge).
+CENTRE = "centre"
+LEFT = "left"
+ALIGNS = (CENTRE, LEFT)
+
 # The pictograms the board can draw, as :name:, in the order of ICONS in flaptext.js.
 PICTOGRAMS = (
     "sun",
@@ -164,18 +170,20 @@ def rows_needed(text: str) -> int:
     return len(wrap(text))
 
 
-def board_rows(text: str) -> list[list[str]]:
+def board_rows(text: str, align: str = CENTRE) -> list[list[str]]:
     """Return the symbols on every tile, row by row, as message() in flaptext.js draws ``text``.
 
-    The rows that fit are centred on the board, and each row in it.
+    The rows that fit are centred on the board, and each row in it; aligned
+    ``LEFT``, they start in the top-left corner instead.
     """
+    centred = align != LEFT
     lines = wrap(text)[:ROWS]
-    top = (ROWS - len(lines)) // 2
+    top = (ROWS - len(lines)) // 2 if centred else 0
     rows = []
     for r in range(ROWS):
         line = lines[r - top] if 0 <= r - top < len(lines) else ""
         symbols = parse(line)[:COLS]
-        left = (COLS - len(symbols)) // 2
+        left = (COLS - len(symbols)) // 2 if centred else 0
         rows.append([" "] * left + symbols + [" "] * (COLS - left - len(symbols)))
     return rows
 
@@ -197,6 +205,6 @@ def tile(symbol: str) -> Tile:
     return Tile(char=symbol.strip())
 
 
-def board_tiles(text: str) -> list[Tile]:
+def board_tiles(text: str, align: str = CENTRE) -> list[Tile]:
     """Return every tile on the board showing ``text``, row by row."""
-    return [tile(symbol) for row in board_rows(text) for symbol in row]
+    return [tile(symbol) for row in board_rows(text, align) for symbol in row]

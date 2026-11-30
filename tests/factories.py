@@ -1,5 +1,6 @@
 """FactoryBoy factories for every model. Always call them with ``.create()``."""
 
+import hashlib
 from datetime import timedelta
 
 import factory
@@ -15,7 +16,7 @@ from apps.accounts.models import (
     mask_email,
     username_for,
 )
-from apps.boards.models import Board, Display
+from apps.boards.models import Board, Display, GitHubFeed
 from apps.notes.models import Note
 from apps.pairing.models import TVPairing
 
@@ -120,6 +121,18 @@ class BoardFactory(factory.django.DjangoModelFactory):
 
     display = factory.SubFactory(DisplayFactory)
     name = factory.Sequence(lambda n: f"Board {n}")
+
+
+class GitHubFeedFactory(factory.django.DjangoModelFactory):
+    """A board fed by GitHub, before its Action's first snapshot; its token is ``token-<n>``."""
+
+    class Meta:
+        """Factory metadata."""
+
+        model = GitHubFeed
+
+    board = factory.SubFactory(BoardFactory)
+    token_hash = factory.Sequence(lambda n: hashlib.sha256(f"token-{n}".encode()).hexdigest())
 
 
 class TVPairingFactory(factory.django.DjangoModelFactory):

@@ -29,6 +29,8 @@ urlpatterns = [
     path("app/", include("apps.boards.urls")),
     # The TV: a display's board and its state, by the display's secret uuid.
     path("d/", include("apps.boards.tv_urls")),
+    # Posting to a board from outside: a repo's GitHub Action, by token.
+    path("api/", include("apps.boards.api_urls")),
     # Linking a TV app to a display by code: /d/pair/ for the TV, /app/display/pair/.
     path("", include("apps.pairing.urls")),
     path("app/", include("apps.design.urls")),

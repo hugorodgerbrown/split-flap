@@ -40,15 +40,15 @@
     const grid = preview.querySelector('[data-flapboard-grid]');
     grid.replaceChildren();
     preview.motion = new Board(grid, { clack: clack });
-    preview.motion.snap(message(preview.dataset.text));
+    preview.motion.snap(message(preview.dataset.text, preview.dataset.align));
     return preview.motion;
   }
 
   // Turn ``preview`` from ``from`` to ``to`` in the TV's diagonal wave.
   function flip(preview, from, to) {
     const board = attach(preview);
-    board.snap(message(from));
-    board.show(message(to));
+    board.snap(message(from, preview.dataset.align));
+    board.show(message(to, preview.dataset.align));
     preview.dataset.text = to;
   }
 
