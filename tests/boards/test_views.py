@@ -47,10 +47,17 @@ def test_state_is_json_with_an_etag(client: Client, user: Any) -> None:
 def test_state_query_count_is_small(
     client: Client, user: Any, django_assert_max_num_queries: Any
 ) -> None:
-    """Polling costs three queries: the display, its boards and any GitHub feeds."""
+    """Polling costs three queries, and a fourth to note that the TV was seen.
+
+    The three are the display, its boards and any GitHub feeds. The TV polls every
+    second, so being seen is written down only every few.
+    """
     display = display_for(user)
+    url = reverse("tv:state", args=[display.uuid])
+    with django_assert_max_num_queries(4):
+        client.get(url)
     with django_assert_max_num_queries(3):
-        client.get(reverse("tv:state", args=[display.uuid]))
+        client.get(url)
 
 
 @pytest.mark.parametrize(
@@ -195,11 +202,12 @@ def test_manage_draws_the_selected_board_and_its_editor(signed_in: Client, user:
 
 
 def test_manage_names_the_selected_board_once(signed_in: Client, user: Any) -> None:
-    """The list marks the selected board; the strip and editor don't repeat its name."""
+    """The list marks the selected board; the editor doesn't repeat its name."""
     weather = BoardFactory.create(display=display_for(user), name="Weather", position=1)
     content = signed_in.get(reverse("boards:manage"), {"board": str(weather.uuid)}).content.decode()
     assert f'hx-get="?board={weather.uuid}" aria-current="page">Weather</a>' in content
-    assert content.count(">Weather<") == 2  # the list, and the board's own engraving
+    # The list, the board's own engraving, and the Remote's button for it.
+    assert content.count(">Weather<") == 3
     assert "Rename" not in content
 
 
@@ -421,12 +429,20 @@ def test_save_flips_the_preview_in_place(signed_in: Client, user: Any) -> None:
 
 
 def test_display_controls_update_in_place(signed_in: Client, user: Any) -> None:
-    """With htmx, each control posts and swaps its own card, so the page doesn't jump."""
+    """With htmx, each Remote control posts and swaps the Remote, so the page doesn't jump."""
     set_sound(display_for(user), True)
     content = signed_in.get(reverse("boards:manage")).content.decode()
-    assert 'id="display-controls"' in content
-    assert 'hx-select="#display-controls" hx-swap="outerHTML"' in content
-    for name in ("boards:sound", "boards:sound_delay", "boards:replay"):
+    assert 'id="remote"' in content
+    assert 'hx-target="#remote" hx-select="#remote" hx-swap="outerHTML"' in content
+    for name in (
+        "boards:show",
+        "boards:auto_cycle",
+        "boards:speed",
+        "boards:sound",
+        "boards:sound_delay",
+        "boards:replay",
+        "boards:reload",
+    ):
         assert f'hx-post="{reverse(name)}"' in content
 
 

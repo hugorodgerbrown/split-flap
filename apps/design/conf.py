@@ -40,5 +40,6 @@ NEEDS_NETWORK: dict[str, str] = {
     "js/board_motion.js": "the preview flips only online; offline it's drawn still",
     "js/flap_sound.js": "the preview clacks only as it flips, which is only online",
     "js/board_tuning.js": "the board tuning page is a staff tool, not the app",
+    "js/remote.js": "the Remote works the TV over the network; offline there's nothing to work",
     "css/tuning.css": "the board tuning page is a staff tool, not the app",
 }

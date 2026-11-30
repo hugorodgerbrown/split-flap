@@ -9,7 +9,8 @@ from apps.pwa import conf
 
 # What the service worker downloads on install. The first launch offline
 # depends on all of it arriving, so it stays small.
-PRECACHE_BUDGET_BYTES = 152_000
+# Riffle allows 160 KB, not the template's 150 KB: docs/decisions/the-offline-shell-is-160-kb.md.
+PRECACHE_BUDGET_BYTES = 160_000
 
 
 def test_precached_shell_fits_the_budget() -> None:

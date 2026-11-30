@@ -1,5 +1,8 @@
 # The TV polls a secret address
 
+> Since RAS-152 the TV polls every second and reports what it shows back to
+> the same address: [the display page is the TV's remote](the-display-page-is-the-tvs-remote.md).
+
 **Decision:** a TV opens its display at `/d/<uuid>/` with no sign-in, and
 fetches `/d/<uuid>/state.json` every five seconds with `If-None-Match`.
 The server answers 304 until a board's message changes.

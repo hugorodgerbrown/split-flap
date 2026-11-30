@@ -17,7 +17,7 @@
   </head>
   <body>
     <div class="stage">
-      <div class="board" id="board" data-state-url="{{ state_url }}" data-poll-seconds="{{ poll_seconds }}" data-sound="{{ display.sound|yesno:'on,off' }}" data-sound-delay="{{ display.sound_delay_ms }}" data-replays="{{ display.replays }}">
+      <div class="board" id="board" data-state-url="{{ state_url }}" data-poll-seconds="{{ poll_seconds }}" data-sound="{{ display.sound|yesno:'on,off' }}" data-sound-delay="{{ display.sound_delay_ms }}" data-replays="{{ display.replays }}" data-reloads="{{ display.reloads }}" data-speed="{{ display.speed }}" data-view-url="{{ view_url }}">
         <div class="grid" id="grid" aria-live="polite"></div>
         <div class="engrave"><span id="boardName"></span><span class="engrave__end"><span id="boardPage"></span><span class="leds" id="leds"></span></span></div>
       </div>

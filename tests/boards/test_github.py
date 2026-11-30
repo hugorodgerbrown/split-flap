@@ -23,8 +23,8 @@ from apps.boards.github import (
     view,
 )
 from apps.boards.layout import COLS, ROWS, rows_needed, tiles, wrap
-from apps.boards.models import Board, GitHubFeed
-from apps.boards.services import BoardError, display_for, post_message
+from apps.boards.models import Board, Display, GitHubFeed
+from apps.boards.services import BoardError, display_for, post_message, set_view
 from apps.mcp.tools import ToolError, get_board, post_board_message
 from tests.factories import BoardFactory, GitHubFeedFactory
 
@@ -146,6 +146,21 @@ def test_an_event_turns_the_tv_to_the_board() -> None:
     assert Board.objects.get(pk=feed.board_id).posted_at == NOW
 
 
+def test_an_event_turns_a_cycling_display_to_the_board_and_leaves_a_held_one() -> None:
+    """As with a post: a cycling display turns to the event's board; one holding a board stays."""
+    feed = GitHubFeedFactory.create()
+    board = Board.objects.select_related("display").get(pk=feed.board_id)
+    other = BoardFactory.create(display=board.display, name="Weather", position=1)
+    event = {"kind": "merged", "title": "Add a thing", "author": "hugo"}
+    receive(feed, snapshot(prs=[pr("One")]), NOW)
+    assert Display.objects.get(pk=board.display_id).board is None  # a plain update doesn't
+    receive(feed, snapshot(event=event, taken_at="2026-11-30T13:00:01Z"), NOW)
+    assert Display.objects.get(pk=board.display_id).board == board
+    set_view(board.display, board=other, auto_cycle=False)
+    receive(feed, snapshot(event=event, taken_at="2026-11-30T13:00:02Z"), NOW)
+    assert Display.objects.get(pk=board.display_id).board == other
+
+
 def test_a_snapshot_without_an_event_keeps_the_last_one() -> None:
     """A CI update a few seconds after a PR opens doesn't cut its minute short."""
     feed = GitHubFeedFactory.create()
@@ -262,6 +277,7 @@ def test_the_tv_state_carries_the_list(client: Client, user: Any) -> None:
     receive(board.github, snapshot(prs=[pr("One"), pr("Two", "failing")]))
     state = client.get(reverse("tv:state", args=[board.display.uuid])).json()
     assert state["boards"][0] | {"posted_at": None} == {
+        "uuid": str(board.uuid),
         "name": "Home",
         "message": "{g} ONE\n{r} TWO",
         "align": "left",

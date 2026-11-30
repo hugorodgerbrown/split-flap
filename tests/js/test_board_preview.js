@@ -141,6 +141,17 @@ describe('live', () => {
     expect(document.querySelector('[data-posted] time').dateTime).toBe('2026-10-17T07:00:00+01:00');
   });
 
+  it('sends each answer on as a display:state event, for the Remote', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(state(null, '')));
+    const heard = vi.fn();
+    document.addEventListener('display:state', heard);
+    BoardPreview.live(document.querySelector('[data-live-board]'));
+    await vi.advanceTimersByTimeAsync(0);
+    document.removeEventListener('display:state', heard);
+    expect(heard.mock.calls[0][0].detail.boards[0].name).toBe('News');
+  });
+
   it('draws a post that landed before the first answer', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(state('2026-10-17T07:00:00+00:00', 'Early')));

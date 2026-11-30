@@ -182,8 +182,8 @@ def receive(feed: GitHubFeed, snapshot: dict[str, Any], now: datetime | None = N
     Runs can finish out of order, so the list and the event are each kept
     only if the snapshot was taken after the ones already held: a CI run's
     newer list arriving first doesn't lose an older run's PR event. An
-    event turns the TV to the board, as any new post does, by moving the
-    board's ``posted_at``.
+    event moves the board's ``posted_at`` and, as any new post does, turns a
+    cycling TV to the board.
     """
     from apps.boards.models import Board, GitHubFeed
 
@@ -211,7 +211,19 @@ def receive(feed: GitHubFeed, snapshot: dict[str, Any], now: datetime | None = N
             fields += ["event", "event_at", "event_taken_at"]
             Board.objects.filter(pk=feed.board_id).update(posted_at=now, updated_at=now)
         feed.save(update_fields=fields)
+    if fresh_event:
+        _turn_to(feed.board_id)
     return True
+
+
+def _turn_to(board_id: int) -> None:
+    """Turn a cycling display to the board an event landed on, as a new post does."""
+    from apps.boards.models import Board
+    from apps.boards.services import set_view
+
+    board = Board.objects.select_related("display").get(pk=board_id)
+    if board.display.auto_cycle:
+        set_view(board.display, board=board)
 
 
 def _cut(text: str, tiles: int) -> str:

@@ -20,6 +20,9 @@ const said = (call) => (call[0].find((line) => line.trim()) ?? '').trim().toUppe
 let snap, show;
 
 beforeEach(() => {
+  // A flip runs on timers; fake ones end with the test, so none fires after
+  // animate is taken away below (on a slow runner, real ones did).
+  vi.useFakeTimers();
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
   Element.prototype.animate = () => ({ cancel() {} });
   snap = vi.spyOn(Board.prototype, 'snap');
@@ -27,6 +30,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
   document.body.innerHTML = '';
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
